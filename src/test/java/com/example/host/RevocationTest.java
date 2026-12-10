@@ -166,6 +166,43 @@ class RevocationTest {
         });
 
         refresh(a.refreshToken()).andExpect(status().isUnauthorized());
+
+        // Refus sans consommation : déverrouillé, le compte retrouve sa session.
+        updateUser("alice", user -> {
+            user.setAccountNonLocked(true);
+            user.setLockTime(null);
+        });
+        refresh(a.refreshToken()).andExpect(status().isOk());
+    }
+
+    @Test
+    void invalidOrExpiredResetTokenRevokesNothing() throws Exception {
+        Session a = login("alice");
+        AuthUser alice = userRepository.findByUsername("alice").orElseThrow();
+        alice.setResetToken("expired-reset-token");
+        alice.setResetTokenExpiry(LocalDateTime.now().minusMinutes(1));
+        userRepository.save(alice);
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                .param("token", "unknown-reset-token")
+                .param("newPassword", "New-password2"));
+        mockMvc.perform(post("/api/auth/reset-password")
+                .param("token", "expired-reset-token")
+                .param("newPassword", "New-password2"));
+
+        refresh(a.refreshToken()).andExpect(status().isOk());
+    }
+
+    @Test
+    void logoutWithAnAlreadyRotatedRefreshTokenStillRevokesItsLineage() throws Exception {
+        Session a = login("alice");
+        String rotated = com.jayway.jsonpath.JsonPath.read(
+                refresh(a.refreshToken()).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(), "$.refreshToken");
+
+        logout(a.accessToken(), a.refreshToken()).andExpect(status().isOk());
+
+        refresh(rotated).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -177,6 +214,9 @@ class RevocationTest {
         });
 
         refresh(a.refreshToken()).andExpect(status().isOk());
+        AuthUser unlocked = userRepository.findByUsername("alice").orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(unlocked.isAccountNonLocked()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(unlocked.getLockTime()).isNull();
     }
 
     private void createUser(String username) {
