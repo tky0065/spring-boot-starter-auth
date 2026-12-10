@@ -11,6 +11,7 @@ import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
 import com.enokdev.spring_boot_starter_auth.dtos.UserResponse;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.EmailNotVerifiedException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,10 +41,11 @@ public class AuthController {
 
     /**
      * 200 + paire de tokens ; 401 pour de mauvais identifiants ou un utilisateur inconnu (même corps) ;
-     * 403 pour un compte inactif ou verrouillé (seulement avec le bon mot de passe) ; 500 générique sinon.
+     * 403 pour un compte inactif, verrouillé ou dont l'e-mail n'est pas confirmé (seulement avec le bon mot de passe) ;
+     * 500 générique sinon.
      */
     @PostMapping("/login")
-    @Operation(summary = "Login : 200 + paire de tokens, 401 mauvais identifiants, 403 compte inactif ou verrouillé")
+    @Operation(summary = "Login : 200 + paire de tokens, 401 mauvais identifiants, 403 compte inactif, verrouillé ou e-mail non confirmé")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest loginRequest) {
         try {
             log.debug("Processing login request for username: {}", loginRequest.getUsername());
@@ -54,6 +56,10 @@ public class AuthController {
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
                     .body(new ErrorResponse("Invalid username or password"));
+        } catch (EmailNotVerifiedException e) {
+            return ResponseEntity
+                    .status(HttpStatus.FORBIDDEN)
+                    .body(new ErrorResponse("Email not verified. Please check your email."));
         } catch (DisabledException e) {
             return ResponseEntity
                     .status(HttpStatus.FORBIDDEN)
@@ -114,6 +120,7 @@ public class AuthController {
     }
 
     @GetMapping("/confirm-email")
+    @Operation(summary = "Confirmation de l'e-mail (lien envoyé à l'inscription) : le compte local peut se connecter")
     public ResponseEntity<String> confirmEmail(@RequestParam String token) {
         authService.confirmEmail(token);
         return ResponseEntity.ok("Email confirmed successfully");

@@ -34,6 +34,10 @@ _Avoid_: replay
 **Révocation**:
 Invalidation définitive d'une lignée (logout, réutilisation détectée) ; ses refresh tokens sont ensuite rejetés.
 
+**Confirmation d'e-mail**:
+Preuve qu'un utilisateur d'un compte local possède son adresse e-mail, apportée par le lien envoyé à l'inscription ; exigée par défaut avant le login et le refresh. Distincte de l'activation du compte (`enabled`), qui reste décidée par l'application hôte.
+_Avoid_: activation, validation du compte
+
 **Chemins publics**:
 Les chemins HTTP accessibles sans access token.
 _Avoid_: whitelist, liste blanche

@@ -8,10 +8,12 @@ import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.RegisterRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthUserDTO;
 import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
+import com.enokdev.spring_boot_starter_auth.oauth2.AuthProvider;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import com.enokdev.spring_boot_starter_auth.exeption.EmailAlreadyExistsException;
+import com.enokdev.spring_boot_starter_auth.exeption.EmailNotVerifiedException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.TokenExpiredException;
@@ -46,6 +48,7 @@ public class AuthService implements IAuthService {
     private static final String FAILURE_BAD_CREDENTIALS = "BAD_CREDENTIALS";
     private static final String FAILURE_ACCOUNT_DISABLED = "ACCOUNT_DISABLED";
     private static final String FAILURE_ACCOUNT_LOCKED = "ACCOUNT_LOCKED";
+    private static final String FAILURE_EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED";
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
@@ -57,11 +60,28 @@ public class AuthService implements IAuthService {
 
     private  final IPUtils ipUtils;
     private final RefreshTokenService refreshTokenService;
+    private final boolean requireEmailVerification;
 
+    /**
+     * Confirmation d'e-mail exigée (défaut de {@code registration.require-email-verification}).
+     */
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
                        JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, IEmailService emailService, IPUtils ipUtils,
                        RefreshTokenService refreshTokenService
     ) {
+        this(userRepository, passwordEncoder, jwtService, authenticationManager, loginHistoryRepository, emailService,
+                ipUtils, refreshTokenService, true);
+    }
+
+    /**
+     * @param requireEmailVerification un compte local dont l'e-mail n'est pas confirmé ne peut ni se connecter ni
+     *                                 faire de refresh ({@code registration.require-email-verification})
+     */
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, IEmailService emailService, IPUtils ipUtils,
+                       RefreshTokenService refreshTokenService, boolean requireEmailVerification
+    ) {
+        this.requireEmailVerification = requireEmailVerification;
         this.refreshTokenService = refreshTokenService;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -76,8 +96,9 @@ public class AuthService implements IAuthService {
 
 
     /**
-     * Le mot de passe est vérifié avant l'état du compte : un compte inactif ou verrouillé n'est signalé
-     * ({@link DisabledException} / {@link LockedException}, 403) qu'avec le bon mot de passe. Sinon, comme pour un
+     * Le mot de passe est vérifié avant l'état du compte : un compte inactif, verrouillé ou dont l'e-mail n'est pas
+     * confirmé n'est signalé ({@link DisabledException} / {@link LockedException} / {@link EmailNotVerifiedException},
+     * 403) qu'avec le bon mot de passe. Sinon, comme pour un
      * utilisateur inconnu, {@link BadCredentialsException} (401) : la réponse ne révèle ni l'existence ni l'état
      * du compte. Toute autre erreur est propagée (500 générique côté contrôleur).
      */
@@ -117,6 +138,11 @@ public class AuthService implements IAuthService {
             recordFailedLogin(user, FAILURE_ACCOUNT_LOCKED);
             throw new LockedException("Account is locked");
         }
+        if (awaitsEmailVerification(user)) {
+            log.warn("Login attempt with unverified email: {}", request.getUsername());
+            recordFailedLogin(user, FAILURE_EMAIL_NOT_VERIFIED);
+            throw new EmailNotVerifiedException("Email not verified");
+        }
 
         // Émettre l'access token d'abord : si un JwtClaimsCustomizer échoue, rien n'est enregistré
         // (ni succès de connexion, ni lignée ouverte, ni contexte de sécurité).
@@ -143,16 +169,25 @@ public class AuthService implements IAuthService {
     }
 
     /**
-     * Un utilisateur désactivé ou verrouillé ne fait pas de refresh ; un verrouillage échu est levé comme au login.
+     * Un utilisateur désactivé, verrouillé ou dont l'e-mail n'est pas confirmé ne fait pas de refresh ; un
+     * verrouillage échu est levé comme au login.
      */
     private boolean mayRefresh(AuthUser user) {
-        if (!user.isEnabled()) {
+        if (!user.isEnabled() || awaitsEmailVerification(user)) {
             return false;
         }
         if (!user.isAccountNonLocked()) {
             unlockWhenTimeExpired(user);
         }
         return user.isAccountNonLocked();
+    }
+
+    /**
+     * Seuls les comptes locaux confirment leur e-mail : un compte OAuth2 (GitHub n'atteste pas l'e-mail, Google est
+     * refusé s'il ne l'atteste pas) n'est pas concerné.
+     */
+    private boolean awaitsEmailVerification(AuthUser user) {
+        return requireEmailVerification && user.isLocal() && !user.isEmailVerified();
     }
 
     private AuthResponse tokenPair(AuthUser user, String accessToken,
@@ -238,7 +273,9 @@ public class AuthService implements IAuthService {
             user.setPassword(passwordEncoder.encode(registrationDto.getPassword()));
             user.setFirstName(registrationDto.getFirstName());
             user.setLastName(registrationDto.getLastName());
-            user.setEnabled(false); // ou false si vous voulez une confirmation par email
+            user.setProvider(AuthProvider.LOCAL);
+            user.setEnabled(true);
+            user.setEmailVerified(false);
             user.setCreatedAt(LocalDateTime.now());
 
             // Initialiser les rôles
@@ -257,8 +294,8 @@ public class AuthService implements IAuthService {
             // Envoyer l'email de confirmation
             emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
 
-            // Générer le token JWT
-            String jwtToken = jwtService.generateToken(savedUser);
+            // Pas d'access token tant que l'e-mail doit être confirmé : le compte ne peut pas encore se connecter.
+            String jwtToken = awaitsEmailVerification(savedUser) ? null : jwtService.generateToken(savedUser);
 
             // Retourner la réponse
             return AuthResponse.builder()
@@ -282,7 +319,8 @@ public class AuthService implements IAuthService {
         AuthUser user = userRepository.findByEmailConfirmationToken(token)
                 .orElseThrow(() -> new InvalidTokenException("Invalid confirmation token"));
 
-        user.setEnabled(true);
+        // `enabled` reste l'interrupteur administrateur : confirmer l'e-mail ne réactive pas un compte désactivé.
+        user.setEmailVerified(true);
         user.setEmailConfirmationToken(null);
         userRepository.save(user);
     }

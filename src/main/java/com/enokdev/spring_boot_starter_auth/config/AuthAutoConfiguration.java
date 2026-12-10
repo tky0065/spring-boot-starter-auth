@@ -124,9 +124,11 @@ public class AuthAutoConfiguration {
     public AuthService authService(UserRepository userRepository, PasswordEncoder passwordEncoder,
                                    JwtService jwtService, AuthenticationManager authenticationManager,
                                    LoginHistoryRepository loginHistoryRepository, IEmailService emailService,
-                                   IPUtils ipUtils, RefreshTokenService refreshTokenService) {
+                                   IPUtils ipUtils, RefreshTokenService refreshTokenService,
+                                   AuthProperties authProperties) {
         return new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
-                loginHistoryRepository, emailService, ipUtils, refreshTokenService);
+                loginHistoryRepository, emailService, ipUtils, refreshTokenService,
+                authProperties.getRegistration().isRequireEmailVerification());
     }
 
     @Bean

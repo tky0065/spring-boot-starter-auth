@@ -10,6 +10,7 @@ En résumé, pour la plupart des applications hôtes :
 4. Créer la table `refresh_tokens` et passer la clé étrangère de `login_history` en `ON DELETE CASCADE` (DDL plus bas), sauf si `ddl-auto` gère votre schéma.
 5. Côté client : envoyer l'access token sur les endpoints désormais protégés, conserver le refresh token, appeler `POST /api/auth/refresh` et envoyer le refresh token au logout, traiter les codes 401/403 du login.
 6. Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (plus aucune origine autorisée par défaut) et déclarer votre propre politique CORS pour vos routes.
+7. Marquer les comptes locaux existants comme confirmés (ou désactiver l'exigence) : par défaut, un compte dont l'e-mail n'est pas confirmé ne peut plus se connecter (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
 
 Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé de signature change) : les utilisateurs doivent se reconnecter une fois.
 
@@ -47,6 +48,7 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | `spring-boot-starter-auth.jwt.expiration` (millisecondes, ignorée : durée réelle 10 min) | supprimée (une valeur restante est ignorée en silence) | La remplacer par `spring-boot-starter-auth.jwt.access-token-ttl` (`Duration`, défaut `15m`) et `spring-boot-starter-auth.jwt.refresh-token-ttl` (`Duration`, défaut `7d`). |
 | — | `spring-boot-starter-auth.security.public-paths` (liste, défaut vide) | Y déclarer les chemins de votre application qui doivent rester publics (voir « Endpoints protégés »). |
 | — | `spring-boot-starter-auth.registration.enabled` (défaut `true`) | `false` pour fermer l'inscription libre. |
+| — | `spring-boot-starter-auth.registration.require-email-verification` (défaut `true`) | `false` pour garder le comportement 1.x (compte utilisable sans confirmer son e-mail). Voir [Confirmation de l'e-mail](#confirmation-de-le-mail). |
 | `app.email.from`, `app.base-url`, `app.support.email` (obligatoires : `@Value` sans valeur par défaut) | facultatives, défauts `no-reply@localhost`, `http://localhost:8080`, `support@localhost` | Les définir dès que vous envoyez des e-mails. `app.base-url` valait `http://localhost:8082` en 1.x. |
 | `app.security.max-failed-attempts`, `app.security.lock-duration-hours` (documentées, jamais lues) | n'existent pas | Les retirer : le verrouillage reste fixé à 3 échecs et 24 h. |
 | `app.oauth2.default-redirect-uri` (fichier d'exemple 1.x, jamais lue) | n'existe pas | La retirer ; utiliser `spring-boot-starter-auth.oauth2.success-url`. |
@@ -71,7 +73,7 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | Nouveau `POST /api/auth/refresh` (`{"refreshToken": "…"}`) : rotation, l'ancien refresh token devient inutilisable. Présenter un refresh token déjà utilisé révoque toute la lignée (session) ; expiré, inconnu, révoqué ou utilisateur désactivé/verrouillé : **401**. | Rafraîchir l'access token au lieu de redemander le mot de passe ; toujours remplacer le refresh token stocké par celui de la réponse ; ne jamais réutiliser un ancien refresh token (deux refresh simultanés du même token = réutilisation = déconnexion). |
 | `POST /api/auth/logout` exige un access token **et** un corps `{"refreshToken": "…"}` (sans corps : **400**). Il révoque la lignée de ce refresh token ; les autres sessions de l'utilisateur restent valides ; l'access token expire seul. | Envoyer le refresh token au logout, puis l'oublier côté client. |
 | La réinitialisation du mot de passe révoque toutes les sessions (lignées) de l'utilisateur. | Rien ; prévenir vos utilisateurs qu'ils seront déconnectés de leurs appareils. |
-| L'inscription (`POST /api/auth/register`) renvoie toujours un access token seul, sans refresh token. | Appeler le login après l'inscription pour obtenir une paire. |
+| L'inscription (`POST /api/auth/register`) ne renvoie un access token (seul, sans refresh token) que si `registration.require-email-verification=false` ; par défaut, elle n'en renvoie plus. | Après confirmation de l'e-mail, appeler le login pour obtenir une paire. |
 
 ## Codes HTTP du login
 
@@ -82,7 +84,18 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | Compte inactif ou verrouillé : **200** avec `message`, quel que soit le mot de passe | **403** (seulement si le mot de passe est correct ; sinon 401) | Afficher le motif (`Account is not activated…` / `Account is locked…`). |
 | Autre erreur inattendue : 200 avec `message` | **500**, message générique | — |
 
-Les échecs de connexion sont désormais enregistrés dans l'historique avec un motif (`BAD_CREDENTIALS`, `ACCOUNT_DISABLED`, `ACCOUNT_LOCKED`). Seul un mauvais mot de passe sur un compte actif et non verrouillé compte pour le verrouillage.
+Les échecs de connexion sont désormais enregistrés dans l'historique avec un motif (`BAD_CREDENTIALS`, `ACCOUNT_DISABLED`, `ACCOUNT_LOCKED`, `EMAIL_NOT_VERIFIED`). Seul un mauvais mot de passe sur un compte actif et non verrouillé compte pour le verrouillage.
+
+## Confirmation de l'e-mail
+
+En 1.x, la confirmation de l'e-mail n'avait aucun effet : tout compte était actif dès sa création (`prePersist` forçait `enabled = true`) et le lien de confirmation ne changeait rien à l'accès.
+
+| Changement | Action |
+|---|---|
+| **Rupture** : par défaut (`registration.require-email-verification=true`), un compte local dont l'e-mail n'est pas confirmé (`email_verified = false`) ne peut plus se connecter : login **403** `Email not verified. Please check your email.` (seulement avec le bon mot de passe), refresh **401**. Cela touche **tous les comptes locaux 1.x existants** : en 1.x, `email_verified` restait toujours `false`. | Avant de déployer, soit marquer les comptes existants comme confirmés : `UPDATE auth_users SET email_verified = TRUE WHERE provider = 'LOCAL' OR provider IS NULL;` (MySQL : `= 1`), soit garder le comportement 1.x avec `spring-boot-starter-auth.registration.require-email-verification=false`. |
+| `GET /api/auth/confirm-email?token=…` met désormais `email_verified` à vrai (en 1.x il mettait `enabled` à vrai, déjà vrai). Le token ne sert qu'une fois et n'expire pas. | Rien. |
+| `enabled` est l'interrupteur de l'administration : vrai à l'inscription, il n'est plus écrasé à l'insertion (`prePersist` conserve aussi `email_verified`), et la confirmation de l'e-mail ne réactive pas un compte désactivé. | Si vous créez des utilisateurs vous-même, renseigner `enabled` et `emailVerified` (défauts : `true` et `false`) : un utilisateur local créé directement par le dépôt avec `emailVerified = false` reçoit désormais 403 au login tant que l'exigence est active. La règle s'applique au login et au refresh ; un access token déjà émis reste valide jusqu'à son expiration. |
+| Comptes OAuth2 (Google, GitHub) : non concernés par la règle. | Rien. |
 
 ## API Java
 
@@ -90,7 +103,7 @@ Les échecs de connexion sont désormais enregistrés dans l'historique avec un 
 |---|---|
 | `IAuthService.logout()` → `logout(String refreshToken)`. | Adapter vos implémentations et appels. |
 | Nouvelle méthode `IAuthService.refresh(String refreshToken)`. | L'implémenter si vous fournissez votre propre `IAuthService`. |
-| Constructeur d'`AuthService` : `(UserRepository, PasswordEncoder, JwtService, AuthenticationManager, LoginHistoryRepository, IEmailService, IPUtils, RefreshTokenService)` ; en 1.x il recevait `EmailService`, `JavaMailSender` et `TemplateEngine`. | Adapter les sous-classes ou instanciations manuelles. |
+| Constructeur d'`AuthService` : `(UserRepository, PasswordEncoder, JwtService, AuthenticationManager, LoginHistoryRepository, IEmailService, IPUtils, RefreshTokenService)` (confirmation d'e-mail exigée), ou le même suivi de `boolean requireEmailVerification` ; en 1.x il recevait `EmailService`, `JavaMailSender` et `TemplateEngine`. | Adapter les sous-classes ou instanciations manuelles. |
 | `JwtService` n'est plus un `@Service` à `@Value` : constructeurs `JwtService(AuthProperties)`, `JwtService(AuthProperties, List<JwtClaimsCustomizer>)`, `JwtService(AuthProperties, ObjectProvider<JwtClaimsCustomizer>)`. | Adapter les sous-classes. Un `JwtService` fourni par l'hôte contourne les `JwtClaimsCustomizer`. |
 | Nouveau point d'extension `JwtClaimsCustomizer` (claims ajoutés à chaque access token). Les claims `sub`, `iat`, `exp`, `roles` sont réservés. | Facultatif ; voir le README. |
 | `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` et `CustomOAuth2UserService` ont de nouveaux constructeurs. | Adapter les sous-classes ou remplacements. |
