@@ -77,7 +77,7 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | `POST /api/auth/forgot-password` ne révèle plus si un compte existe : toujours **200** avec le texte `If an account exists for this email, a password reset link has been sent` (en 1.x : 200 `Password reset email sent` pour un compte connu, **400** `User not found` pour un e-mail inconnu). L'e-mail ne part que pour un compte local actif : rien pour un compte OAuth2 ou désactivé. Un échec d'envoi est journalisé (ERROR) et ne change pas la réponse. | Ne plus déduire l'existence du compte de la réponse ; afficher un message neutre (« si un compte existe, un e-mail a été envoyé »). |
 | La réinitialisation du mot de passe révoque toutes les sessions (lignées) de l'utilisateur. | Rien ; prévenir vos utilisateurs qu'ils seront déconnectés de leurs appareils. |
 | L'inscription (`POST /api/auth/register`) ne renvoie un access token (seul, sans refresh token) que si `registration.require-email-verification=false` ; par défaut, elle n'en renvoie plus. | Après confirmation de l'e-mail, appeler le login pour obtenir une paire. |
-| `POST /api/auth/register` : 400 pour un corps invalide, un e-mail déjà inscrit (`Email already registered`) ou un identifiant déjà pris (`Username already taken`) ; toute autre erreur (customizer qui échoue, envoi de l'e-mail de confirmation, base) donne un **500** générique (`An error occurred during registration`) et le compte n'est pas créé. En 1.x, toute erreur donnait 400 `Failed to register user`, compte parfois créé. | Traiter le 500 comme une erreur serveur ; ne plus dépendre du message `Failed to register user`. |
+| `POST /api/auth/register` : 400 pour un corps invalide, un e-mail déjà inscrit (`Email already registered`) ou un identifiant déjà pris (`Username already taken`, ou `Email or username already registered` pour un doublon concurrent) ; toute autre erreur (customizer qui échoue, envoi de l'e-mail de confirmation, base) donne un **500** générique (`An error occurred during registration`) et le compte n'est pas créé. En 1.x, toute erreur donnait 400 `Failed to register user`, compte parfois créé. | Traiter le 500 comme une erreur serveur ; ne plus dépendre du message `Failed to register user`. |
 
 ## Codes HTTP du login
 
@@ -107,6 +107,8 @@ En 1.x, la confirmation de l'e-mail n'avait aucun effet : tout compte était act
 |---|---|
 | Les comptes OAuth2 reçoivent le rôle `ROLE_USER`, comme les comptes locaux (en 1.x : `USER`). Les autorités sont les rôles stockés, tels quels : `hasRole("USER")` vaut pour les deux origines, et le claim `roles` des access tokens est le même. | Remplacer `hasAuthority("USER")` par `hasRole("USER")` (ou `hasAuthority("ROLE_USER")`) dans vos règles. |
 | Un compte OAuth2 existant qui a le rôle `USER` le voit remplacé par `ROLE_USER` à sa prochaine connexion OAuth2 (ses autres rôles sont conservés). Jusque-là, ses access tokens portent encore `USER`. | Pour tout normaliser d'un coup, exécuter le SQL ci-dessous (PostgreSQL et MySQL) ; il ne touche que les comptes OAuth2 (`provider` autre que `LOCAL`) et peut être rejoué. |
+
+Les rôles stockés sont utilisés tels quels comme autorités, pour toutes les origines : en 1.x, les comptes OAuth2 recevaient un préfixe `ROLE_` ajouté à la volée. Un rôle que vous attribuez vous-même (par exemple à un compte OAuth2) doit donc porter son préfixe : stocker `ROLE_ADMIN` pour `hasRole("ADMIN")`.
 
 Table `auth_user_roles` : colonnes `auth_user_id` et `roles`, paire unique.
 

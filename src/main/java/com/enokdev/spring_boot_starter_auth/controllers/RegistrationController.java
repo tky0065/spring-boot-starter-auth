@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,6 +42,10 @@ public class RegistrationController {
             user = authService.register(registrationDto);
         } catch (EmailAlreadyExistsException | UsernameAlreadyExistsException | ValidationException e) {
             return ResponseEntity.badRequest().body(new ErrorResponse(e.getMessage()));
+        } catch (DataIntegrityViolationException e) {
+            // Doublon arrivé entre la vérification préalable et l'insertion (inscriptions concurrentes).
+            log.debug("Registration rejected by a unique constraint", e);
+            return ResponseEntity.badRequest().body(new ErrorResponse("Email or username already registered"));
         } catch (RuntimeException e) {
             // Erreur de l'hôte ou de l'infrastructure (customizer, e-mail, base) : détail dans les logs seulement.
             log.error("Registration error", e);

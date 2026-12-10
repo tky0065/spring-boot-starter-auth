@@ -302,7 +302,17 @@ public class AuthService implements IAuthService {
         // Sinon, l'émettre avant l'envoi de l'e-mail : un échec annule l'inscription sans e-mail envoyé.
         String jwtToken = awaitsEmailVerification(savedUser) ? null : jwtService.generateToken(savedUser);
 
-        emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
+        if (jwtToken == null) {
+            // Le compte n'est utilisable qu'une fois l'e-mail confirmé : sans e-mail, pas d'inscription.
+            emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
+        } else {
+            // Confirmation facultative : une panne d'e-mail ne doit pas bloquer les inscriptions.
+            try {
+                emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
+            } catch (RuntimeException e) {
+                log.error("Confirmation email could not be sent to user {}; registration kept", savedUser.getId(), e);
+            }
+        }
         log.info("User registered successfully: {}", savedUser.getEmail());
 
         return AuthResponse.builder()
