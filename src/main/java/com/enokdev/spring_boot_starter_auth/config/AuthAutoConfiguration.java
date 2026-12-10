@@ -3,6 +3,7 @@ package com.enokdev.spring_boot_starter_auth.config;
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.api.IEmailService;
 import com.enokdev.spring_boot_starter_auth.controllers.AuthController;
+import com.enokdev.spring_boot_starter_auth.controllers.RegistrationController;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.exeption.GlobalExceptionHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
@@ -17,6 +18,7 @@ import com.enokdev.spring_boot_starter_auth.services.JwtService;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -117,6 +119,13 @@ public class AuthAutoConfiguration {
     @ConditionalOnMissingBean(AuthController.class)
     public AuthController authController(IAuthService authService) {
         return new AuthController(authService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RegistrationController.class)
+    @ConditionalOnBooleanProperty(name = "spring-boot-starter-auth.registration.enabled", matchIfMissing = true)
+    public RegistrationController registrationController(IAuthService authService) {
+        return new RegistrationController(authService);
     }
 
     @Bean

@@ -4,7 +4,6 @@ import com.enokdev.spring_boot_starter_auth.dtos.AuthResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.ErrorResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginHistoryResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
-import com.enokdev.spring_boot_starter_auth.dtos.RegisterRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthUserDTO;
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
@@ -36,22 +35,6 @@ import java.util.List;
 public class AuthController {
 
     private final IAuthService authService;
-
-
-    @PostMapping("/register")
-    @Operation(summary = "Inscription d'un nouvel utilisateur")
-    public AuthResponse register(@Valid @RequestBody RegisterRequest registrationDto) {
-        AuthResponse user = authService.register(registrationDto);
-        return AuthResponse.builder()
-                .token(user.getToken())
-                .type("Bearer")
-                .username(user.getUsername())
-                .roles(user.getRoles())
-                .email(user.getEmail())
-                .firstName(user.getFirstName())
-                .lastName(user.getLastName())
-                .build();
-    }
 
 
     @PostMapping("/login")

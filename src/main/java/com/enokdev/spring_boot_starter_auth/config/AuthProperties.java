@@ -29,6 +29,23 @@ public class AuthProperties {
     private final Security security = new Security();
 
     /**
+     * Configuration de l'inscription libre
+     */
+    private final Registration registration = new Registration();
+
+    /**
+     * Inscription libre : création d'un compte par n'importe qui via {@code POST /api/auth/register}.
+     */
+    @Data
+    public static class Registration {
+        /**
+         * Active l'inscription libre (défaut {@code true}, compatible 1.x). À {@code false}, l'endpoint
+         * d'inscription n'existe plus, n'est plus public et répond 403.
+         */
+        private boolean enabled = true;
+    }
+
+    /**
      * Configuration de la chaîne de sécurité du starter
      */
     @Data
