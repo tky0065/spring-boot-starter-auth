@@ -45,6 +45,7 @@ class RevocationTest {
     @BeforeEach
     void createUsers() {
         jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM login_history");
         userRepository.deleteAll();
         createUser("alice");
         createUser("bob");

@@ -1,6 +1,7 @@
 package com.example.host;
 
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import com.jayway.jsonpath.JsonPath;
 import io.jsonwebtoken.Claims;
@@ -44,6 +45,9 @@ class HostApplicationStartupTest {
     UserRepository userRepository;
 
     @Autowired
+    LoginHistoryRepository loginHistoryRepository;
+
+    @Autowired
     PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -54,6 +58,7 @@ class HostApplicationStartupTest {
 
     @BeforeEach
     void createUser() {
+        loginHistoryRepository.deleteAll();
         userRepository.deleteAll();
         AuthUser user = new AuthUser();
         user.setUsername("alice");
@@ -95,10 +100,11 @@ class HostApplicationStartupTest {
 
     @Test
     void loginWithWrongPasswordIssuesNoToken() throws Exception {
-        // Comportement 1.x conservé par #2 : 200 avec un message, sans token.
+        // 2.0 (#13) : 401 sans token (en 1.x : 200 avec un message).
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginJson("alice", "Wrong-password1")))
+                .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.token").doesNotExist());
     }
 

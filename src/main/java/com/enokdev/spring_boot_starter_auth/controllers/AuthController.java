@@ -38,7 +38,12 @@ public class AuthController {
     private final IAuthService authService;
 
 
+    /**
+     * 200 + paire de tokens ; 401 pour de mauvais identifiants ou un utilisateur inconnu (même corps) ;
+     * 403 pour un compte inactif ou verrouillé (seulement avec le bon mot de passe) ; 500 générique sinon.
+     */
     @PostMapping("/login")
+    @Operation(summary = "Login : 200 + paire de tokens, 401 mauvais identifiants, 403 compte inactif ou verrouillé")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest loginRequest) {
         try {
             log.debug("Processing login request for username: {}", loginRequest.getUsername());

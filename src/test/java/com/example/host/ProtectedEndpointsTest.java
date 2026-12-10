@@ -1,6 +1,7 @@
 package com.example.host;
 
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,12 +38,16 @@ class ProtectedEndpointsTest {
     UserRepository userRepository;
 
     @Autowired
+    LoginHistoryRepository loginHistoryRepository;
+
+    @Autowired
     PasswordEncoder passwordEncoder;
 
     private Long userId;
 
     @BeforeEach
     void createUser() {
+        loginHistoryRepository.deleteAll();
         userRepository.deleteAll();
         AuthUser user = new AuthUser();
         user.setUsername("bob");
