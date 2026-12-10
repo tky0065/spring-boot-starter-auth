@@ -76,7 +76,7 @@ class HostApplicationStartupTest {
     }
 
     @Test
-    void issuedTokenKeepsThe1xLifetimeOfTenMinutes() throws Exception {
+    void issuedAccessTokenLivesFifteenMinutesByDefault() throws Exception {
         String body = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginJson("alice", PASSWORD)))
@@ -90,7 +90,7 @@ class HostApplicationStartupTest {
                 .getPayload();
 
         long lifetimeMillis = claims.getExpiration().getTime() - claims.getIssuedAt().getTime();
-        assertThat(lifetimeMillis).isEqualTo(Duration.ofMinutes(10).toMillis());
+        assertThat(lifetimeMillis).isEqualTo(Duration.ofMinutes(15).toMillis());
     }
 
     @Test

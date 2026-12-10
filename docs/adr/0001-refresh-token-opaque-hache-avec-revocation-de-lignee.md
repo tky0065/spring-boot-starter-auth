@@ -6,3 +6,9 @@ Le refresh token est une valeur aléatoire opaque dont seul le hash est stocké 
 
 - JWT signé comme refresh token : rejeté, la vérification de signature est redondante avec la recherche en base, et il faudrait quand même stocker l'état.
 - Liste noire des access tokens au logout : rejetée, durée de vie courte suffisante et coût d'une recherche à chaque requête.
+
+## Consequences
+
+- Expiration glissante : chaque refresh token issu d'une rotation vaut `refresh-token-ttl` (7 j par défaut) à partir de son émission ; une lignée utilisée régulièrement n'a donc pas de durée de vie absolue (pas de plafond en 2.0, ajout possible plus tard).
+- Deux refresh simultanés du même token sont traités comme une réutilisation : la lignée est révoquée et l'appelant légitime doit se reconnecter.
+- Le dernier token d'une lignée révoquée reste en base (marqué révoqué) jusqu'à la purge par l'application hôte.

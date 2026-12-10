@@ -13,6 +13,14 @@ import java.util.List;
 public interface IAuthService {
     AuthResponse register(RegisterRequest request);
     AuthResponse login(LoginRequest request);
+
+    /**
+     * Rotation : échange un refresh token valide contre une nouvelle paire access token + refresh token.
+     *
+     * @throws com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException si le refresh token
+     *         est inconnu, expiré, révoqué ou réutilisé (sa lignée est alors révoquée)
+     */
+    AuthResponse refresh(String refreshToken);
     AuthUserDTO getCurrentUser();
     void logout();
 
