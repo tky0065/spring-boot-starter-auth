@@ -21,6 +21,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,13 +36,16 @@ import java.util.List;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    /** Endpoint d'inscription libre, public seulement si {@code registration.enabled} vaut {@code true}. */
+    public static final String REGISTER_PATH = "/api/auth/register";
+
     /**
      * Chemins publics par défaut : flux d'authentification, OAuth2, Swagger et page d'erreur.
      * {@code spring-boot-starter-auth.security.public-paths} y ajoute ceux de l'application hôte.
      */
     public static final List<String> DEFAULT_PUBLIC_PATHS = List.of(
             "/api/auth/login",
-            "/api/auth/register",
+            REGISTER_PATH,
             "/api/auth/refresh",
             "/api/auth/confirm-email",
             "/api/auth/forgot-password",
@@ -63,13 +69,27 @@ public class SecurityConfig {
                                            ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler)
             throws Exception {
         String[] publicPaths = publicPaths(authProperties).toArray(String[]::new);
+        boolean registrationEnabled = authProperties.getRegistration().isEnabled();
+        RequestMatcher registerMatcher = PathPatternRequestMatcher.withDefaults().matcher(REGISTER_PATH);
 
         http.cors(cors -> cors.configure(http))
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .exceptionHandling(exceptions ->
-                        exceptions.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-                .authorizeHttpRequests(auth -> auth.requestMatchers(publicPaths).permitAll().anyRequest().authenticated());
+                .exceptionHandling(exceptions -> {
+                    if (!registrationEnabled) {
+                        // Inscription désactivée : 403 pour tous, y compris les requêtes anonymes.
+                        exceptions.defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.FORBIDDEN), registerMatcher);
+                    }
+                    exceptions.defaultAuthenticationEntryPointFor(
+                            new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), AnyRequestMatcher.INSTANCE);
+                })
+                .authorizeHttpRequests(auth -> {
+                    if (!registrationEnabled) {
+                        auth.requestMatchers(registerMatcher).denyAll();
+                    }
+                    auth.requestMatchers(publicPaths).permitAll().anyRequest().authenticated();
+                });
 
         if (oAuth2Properties.isEnabled()) {
             http.oauth2Login(oauth2 -> oauth2
@@ -85,10 +105,14 @@ public class SecurityConfig {
     }
 
     /**
-     * Chemins publics effectifs : ceux par défaut puis ceux de {@code security.public-paths}.
+     * Chemins publics effectifs : ceux par défaut (sans l'inscription si elle est désactivée)
+     * puis ceux de {@code security.public-paths}.
      */
     public static List<String> publicPaths(AuthProperties authProperties) {
         List<String> paths = new ArrayList<>(DEFAULT_PUBLIC_PATHS);
+        if (!authProperties.getRegistration().isEnabled()) {
+            paths.remove(REGISTER_PATH);
+        }
         paths.addAll(authProperties.getSecurity().getPublicPaths());
         return paths;
     }
