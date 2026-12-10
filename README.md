@@ -1,449 +1,415 @@
 # Spring Boot Starter Auth
 
-Un starter Spring Boot complet pour l'authentification JWT et OAuth2 avec gestion des utilisateurs, historique des connexions, confirmation d'email et documentation Swagger UI intégrée.
+Starter Spring Boot qui fournit à une application hôte l'authentification de ses utilisateurs : inscription, login, access token JWT et refresh token à rotation, connexion OAuth2 (Google, GitHub), confirmation d'e-mail, mot de passe oublié, verrouillage après échecs, historique de connexion et documentation Swagger UI.
 
-## 📋 Caractéristiques
+**Version 2.0.0** : Spring Boot 4.2, refresh tokens, endpoints protégés par défaut, beans remplaçables. Vous venez de la 1.x ? Lisez la [note de migration 1.x → 2.0](docs/migration-1.x-vers-2.0.md).
 
-- ✅ Authentification JWT complète
-- 🌐 Support OAuth2 pour l'authentification sociale
-- 🔐 Gestion des rôles et autorisations
-- 📧 Confirmation d'email et réinitialisation de mot de passe
-- 🔒 Verrouillage de compte après tentatives échouées
-- 📊 Historique des connexions
-- 📝 Documentation Swagger UI automatique
-- 🔄 Endpoints REST prêts à l'emploi
-- 🛡️ Configuration de sécurité Spring préconfigurée
-- 📦 Auto-configuration Spring Boot
-- 🎯 Support des bases de données JPA
-- 🔧 Robustesse améliorée pour la persistance des entités
+## Sommaire
 
-## 📢 Changements récents
+- [Prérequis et installation](#prérequis-et-installation)
+- [Démarrage rapide](#démarrage-rapide)
+- [Référence des propriétés](#référence-des-propriétés)
+- [Endpoints](#endpoints)
+- [Chemins publics](#chemins-publics)
+- [Inscription libre](#inscription-libre)
+- [Access token et refresh token](#access-token-et-refresh-token)
+- [Échecs du login](#échecs-du-login)
+- [Données de l'utilisateur](#données-de-lutilisateur)
+- [Comptes et e-mails](#comptes-et-e-mails)
+- [Remplacer un bean](#remplacer-un-bean)
+- [Ajouter des claims : `JwtClaimsCustomizer`](#ajouter-des-claims--jwtclaimscustomizer)
+- [OAuth2](#oauth2)
+- [CORS](#cors)
+- [Swagger UI](#swagger-ui)
+- [Schéma de base de données et purge](#schéma-de-base-de-données-et-purge)
+- [Exemple de configuration complète](#exemple-de-configuration-complète)
 
-### Version 1.0.7
-- ✅ Correction du problème de contrainte NOT NULL sur les champs lors de la persistance des entités AuthUser
-- ✅ Ajout d'une méthode `@PrePersist` pour garantir l'initialisation des valeurs requises avant la persistance
-- ✅ Amélioration de la stabilité lors de l'héritage d'entités
+## Prérequis et installation
 
-## 📥 Installation
+- Spring Boot **4.2.x** (application servlet, Spring MVC).
+- Java **17** ou plus (bytecode Java 17, testé avec Java 25).
+- Une base de données relationnelle et son pilote JDBC, fournis par l'application hôte.
 
-### Maven
+Maven :
 
-Ajoutez la dépendance suivante à votre `pom.xml` :
 ```xml
 <dependency>
     <groupId>io.github.tky0065</groupId>
     <artifactId>spring-boot-starter-auth</artifactId>
-    <version>1.0.7</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
-### Gradle
+Gradle :
+
 ```groovy
-implementation 'io.github.tky0065:spring-boot-starter-auth:1.0.7'
+implementation 'io.github.tky0065:spring-boot-starter-auth:2.0.0'
 ```
 
-## ⚙️ Configuration
+Le starter apporte Spring MVC, Spring Security, OAuth2 Client, Spring Data JPA, Bean Validation, Spring Mail, Thymeleaf (modèles d'e-mail), springdoc-openapi 3.2.1 et JJWT 0.13 (sérialisation Gson ; aucune dépendance à Jackson 2).
 
-Le starter utilise un système de configuration unifié sous le préfixe `spring-boot-starter-auth`.
+Le starter n'est pas une application : il ne contient ni classe principale, ni `application.properties`, ni migrations. Il se charge par auto-configuration (`AuthAutoConfiguration`, déclarée dans `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`), sans scan de composants. Ses entités et dépôts JPA sont ajoutés à ceux de votre application ; si vous déclarez vous-même `@EntityScan` ou `@EnableJpaRepositories`, ajoutez-y `com.enokdev.spring_boot_starter_auth.entities` et `com.enokdev.spring_boot_starter_auth.repositories`.
 
-### Configuration dans application.properties/yml
+## Démarrage rapide
 
+Une application hôte démarre avec une datasource et le secret de signature :
+
+<!-- readme-example:minimal -->
 ```properties
-# Configuration JWT
-spring-boot-starter-auth.jwt.secret=VotreClefSecrete
-spring-boot-starter-auth.jwt.expiration=86400000  # 24 heures en millisecondes
-
-# Configuration OAuth2
-spring-boot-starter-auth.oauth2.enabled=true
-spring-boot-starter-auth.oauth2.success-url=/home
-spring-boot-starter-auth.oauth2.failure-url=/login?error=true
-spring-boot-starter-auth.oauth2.authorized-redirect-uris=http://localhost:8080/oauth2/redirect,http://localhost:3000/oauth2/redirect
-
-# Configuration Swagger
-spring-boot-starter-auth.swagger.title=API d'Authentification
-spring-boot-starter-auth.swagger.description=API pour la gestion complète de l'authentification
-spring-boot-starter-auth.swagger.version=1.0
-
-# Base de données
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driverClassName=org.h2.Driver
-spring.datasource.username=sa
-spring.datasource.password=password
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+# Base de données de l'application hôte (ici PostgreSQL ; pilote JDBC à ajouter à vos dépendances)
+spring.datasource.url=jdbc:postgresql://localhost:5432/app
+spring.datasource.username=app
+spring.datasource.password=${DB_PASSWORD}
+# Le starter n'embarque pas de migrations : laissez JPA créer ses tables, ou utilisez le DDL de la note de migration
 spring.jpa.hibernate.ddl-auto=update
 
-# Email Configuration
-spring.mail.host=localhost
-spring.mail.port=1025
-spring.mail.username=${SMTP_USERNAME}
-spring.mail.password=${SMTP_PASSWORD}
-spring.mail.properties.mail.smtp.auth=true
-spring.mail.properties.mail.smtp.starttls.enable=true
-
-# Application Configuration
-app.email.from=noreply@yourdomain.com
-app.base-url=http://localhost:8080
-app.security.max-failed-attempts=3
-app.security.lock-duration-hours=24
-
-# Logging
-logging.level.com.enokdev=DEBUG
+# Seule propriété obligatoire du starter : au moins 32 octets (256 bits) en UTF-8
+spring-boot-starter-auth.jwt.secret=${JWT_SECRET}
 ```
 
-## 🚀 Utilisation
+Sans `spring-boot-starter-auth.jwt.secret`, ou avec un secret de moins de 32 octets, le démarrage échoue avec un message qui nomme la propriété. Générez-en un, par exemple avec `openssl rand -base64 48`. La valeur est lue telle quelle comme une chaîne UTF-8 (elle n'est pas décodée en Base64).
 
-### Endpoints disponibles
+Ensuite :
 
-#### Authentification
-- **POST** `/api/auth/register` - Insc  ription d'un nouvel utilisateur
-  ```json
-  {
-    "username": "user",
-    "email": "user@example.com",
-    "password": "password123",
-    "firstName": "John",
-    "lastName": "Doe"
-  }
-  ```
+```bash
+# connexion : renvoie l'access token et le refresh token
+curl -X POST http://localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "alice", "password": "Correct-password1"}'
 
-- **POST** `/api/auth/login` - Connexion
-  ```json
-  {
-    "username": "user",
-    "password": "password123"
-  }
-  ```
-
-#### OAuth2
-- **GET** `/oauth2/authorization/{provider}` - Redirection vers le fournisseur OAuth2 (Google, Facebook, etc.)
-- **GET** `/oauth2/callback/{provider}` - Callback après authentification OAuth2
-
-#### Gestion du compte
-- **GET** `/api/auth/current-user` - Obtenir les informations de l'utilisateur courant
-- **POST** `/api/auth/logout` - Déconnexion
-- **GET** `/api/auth/confirm-email` - Confirmation d'email
-- **POST** `/api/auth/forgot-password` - Demande de réinitialisation de mot de passe
-- **POST** `/api/auth/reset-password` - Réinitialisation du mot de passe
-- **PUT** `/api/users/{userId}/profile` - Mise à jour du profil
-- **GET** `/api/users/{userId}/login-history` - Historique des connexions
-
-## 🔑 Fonctionnalités OAuth2 détaillées
-
-Le starter prend en charge l'authentification OAuth2 complète avec plusieurs fournisseurs d'identité.
-
-### Avantages OAuth2
-
-- **Authentification sociale simplifiée** : Connectez-vous via Google, GitHub, Facebook, etc.
-- **Sécurité améliorée** : Pas besoin de stocker les mots de passe des utilisateurs
-- **Expérience utilisateur améliorée** : Connexion en un clic
-- **Intégration automatique** : Configuration minimale requise
-
-### Fournisseurs supportés
-
-- Google
-- GitHub
-- Facebook
-- Autres fournisseurs conformes à OAuth2
-
-### Fonctionnalités OAuth2 incluses
-
-1. **Auto-configuration** : Configuration automatique des endpoints OAuth2
-2. **Gestion des callbacks** : Traitement automatique des redirections OAuth2
-3. **Conversion d'identité** : Conversion automatique des profils OAuth2 en utilisateurs locaux
-4. **Gestion des tokens** : Génération de JWT après authentification OAuth2
-5. **Gestionnaires personnalisables** : Handlers de succès/échec facilement extensibles
-6. **Support des APIs protégées** : Accès aux ressources protégées avec token JWT
-
-### Options de configuration OAuth2
-
-Le starter utilise le préfixe `spring-boot-starter-auth.oauth2.*` pour la configuration :
-
-| Propriété | Description | Valeur par défaut |
-|-----------|-------------|-------------------|
-| `enabled` | Active/désactive l'authentification OAuth2 | `false` |
-| `success-url` | URL de redirection après connexion réussie | `/` |
-| `failure-url` | URL de redirection en cas d'échec | `/login?error=true` |
-| `authorized-redirect-uris` | Liste des URIs de redirection autorisées | Liste vide |
-
-### Fichier de configuration OAuth2 complet
-
-Un fichier d'exemple complet `oauth2-example.properties` est disponible dans les ressources du projet :
-
-```
-src/main/resources/oauth2-example.properties
+# appel d'un endpoint protégé
+curl http://localhost:8080/api/auth/current-user -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-Ce fichier contient des exemples détaillés pour configurer OAuth2 avec différents fournisseurs.
+## Référence des propriétés
 
-## 📖 Documentation API
-La documentation Swagger UI est disponible à l'URL :
+### Propriétés du starter
+
+| Propriété | Défaut | Description |
+|---|---|---|
+| `spring-boot-starter-auth.jwt.secret` | aucun (**obligatoire**) | Clé HMAC de signature des access tokens, lue en UTF-8, au moins 32 octets (256 bits). |
+| `spring-boot-starter-auth.jwt.access-token-ttl` | `15m` | Durée de validité d'un access token (`Duration` : `900s`, `15m`, `1h`…). |
+| `spring-boot-starter-auth.jwt.refresh-token-ttl` | `7d` | Durée de validité d'un refresh token, comptée depuis son émission (login ou rotation). |
+| `spring-boot-starter-auth.security.public-paths` | vide | Motifs de chemins ajoutés aux [chemins publics](#chemins-publics) du starter (ex. `/api/public/**`). |
+| `spring-boot-starter-auth.registration.enabled` | `true` | Active l'[inscription libre](#inscription-libre). |
+| `spring-boot-starter-auth.oauth2.enabled` | `false` | Active la [connexion OAuth2](#oauth2). |
+| `spring-boot-starter-auth.oauth2.success-url` | `/` | URL vers laquelle le navigateur est redirigé, avec les tokens, après une connexion OAuth2 réussie. |
+| `spring-boot-starter-auth.oauth2.failure-url` | `/login?error=true` | URL de redirection après un échec OAuth2 (un paramètre `error` y est ajouté). |
+| `spring-boot-starter-auth.oauth2.authorized-redirect-uris` | vide | URL absolues `http(s)` acceptées pour un paramètre `redirect_uri` ; vide : tout `redirect_uri` est refusé. |
+| `spring-boot-starter-auth.cors.allowed-origins` | `*` | Origines autorisées (`*` : toute origine, par motif). |
+| `spring-boot-starter-auth.cors.allowed-methods` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | Méthodes autorisées. |
+| `spring-boot-starter-auth.cors.allowed-headers` | `Authorization,Content-Type,X-Requested-With,Accept,Origin,Access-Control-Request-Method,Access-Control-Request-Headers` | En-têtes autorisés. |
+| `spring-boot-starter-auth.cors.exposed-headers` | `Authorization` | En-têtes exposés au navigateur. |
+| `spring-boot-starter-auth.cors.allow-credentials` | `true` | Autorise les requêtes avec identifiants (cookies, en-tête `Authorization`). |
+| `spring-boot-starter-auth.cors.max-age` | `3600` | Durée de cache des requêtes préalables (secondes). |
+| `spring-boot-starter-auth.swagger.title` | `Authentication API` | Titre de la documentation OpenAPI. |
+| `spring-boot-starter-auth.swagger.description` | `API for authentication management` | Description de la documentation OpenAPI. |
+| `spring-boot-starter-auth.swagger.version` | `1.0` | Version affichée dans la documentation OpenAPI. |
+| `app.email.from` | `no-reply@localhost` | Expéditeur des e-mails. |
+| `app.base-url` | `http://localhost:8080` | Base des liens envoyés par e-mail (confirmation, réinitialisation). |
+| `app.support.email` | `support@localhost` | Adresse de support citée dans l'e-mail de verrouillage. |
+
+`spring-boot-starter-auth.jwt.expiration` n'existe plus (remplacée par `access-token-ttl` et `refresh-token-ttl`) ; une valeur restante est ignorée.
+
+### Propriétés Spring Boot utilisées
+
+| Propriété | Rôle |
+|---|---|
+| `spring.datasource.*`, `spring.jpa.*` | Base de données de l'application hôte, où vivent les tables du starter. |
+| `spring.mail.host`, `spring.mail.*` | Serveur SMTP. Facultatif : sans `spring.mail.host`, les e-mails sont journalisés (WARN) et non envoyés. |
+| `spring.security.oauth2.client.registration.google.*`, `…github.*` | Fournisseurs OAuth2 (voir [OAuth2](#oauth2)). |
+
+### Valeurs fixes
+
+Ces valeurs ne sont pas configurables en 2.0 :
+
+- verrouillage du compte après **3** mauvais mots de passe consécutifs, levé automatiquement après **24 h** (`app.security.*` de l'ancien README n'a jamais été lu) ;
+- validité du lien de réinitialisation du mot de passe : **24 h** ;
+- claim `iss` des access tokens : `DCB` (modifiable par un [`JwtClaimsCustomizer`](#ajouter-des-claims--jwtclaimscustomizer)) ;
+- refresh token : 32 octets aléatoires encodés en base64url ; seul leur hash SHA-256 est stocké.
+
+## Endpoints
+
+| Méthode et chemin | Accès | Entrée | Réponses |
+|---|---|---|---|
+| `POST /api/auth/register` | public si l'inscription est activée | JSON `username`, `email`, `password` (6 caractères min.), `firstName`, `lastName` | 200 : `token` (access token seul), `type`, `username`, `roles`, `email`, `firstName`, `lastName` ; 400 : e-mail déjà inscrit ou corps invalide ; 403 : inscription désactivée |
+| `POST /api/auth/login` | public | JSON `username`, `password` | 200 : paire de tokens ; 401, 403, 500 : voir [Échecs du login](#échecs-du-login) ; 400 : corps invalide |
+| `POST /api/auth/refresh` | public | JSON `refreshToken` | 200 : nouvelle paire ; 401 : refresh token refusé |
+| `POST /api/auth/logout` | access token | JSON `refreshToken` | 200 ; 400 : corps absent ; 401 : sans access token |
+| `GET /api/auth/current-user` | access token | — | 200 : `id`, `username`, `email`, `roles`, `firstName`, `lastName`, `enabled`, `accountNonLocked`, `lastLogin` |
+| `GET /api/auth/confirm-email?token=…` | public | paramètre `token` | 200 (texte) ; 400 : token inconnu |
+| `POST /api/auth/forgot-password?email=…` | public | paramètre `email` | 200 (texte), e-mail envoyé ; 400 : e-mail inconnu |
+| `POST /api/auth/reset-password?token=…&newPassword=…` | public | paramètres `token`, `newPassword` | 200 (texte), toutes les sessions révoquées ; 400 : token inconnu ou expiré |
+| `PUT /api/auth/{userId}/profile` | access token, propriétaire | JSON `firstName`, `lastName` (les autres champs sont ignorés) | 200 : `id`, `email`, `firstName`, `lastName`, `enabled`, `createdAt`, `lastLogin` ; 403 |
+| `GET /api/auth/{userId}/login-history` | access token, propriétaire | — | 200 : liste de `timestamp`, `success`, `ipAddress`, `userAgent`, `location` (plus récent d'abord) ; 403 |
+| `GET /oauth2/authorize/{google\|github}` | public, si OAuth2 activé | — | redirection vers le fournisseur |
+| `GET /oauth2/callback/{google\|github}` | public, si OAuth2 activé | — | redirection vers `success-url` ou `failure-url` |
+
+Les erreurs renvoyées par le starter ont la forme `{"message": "…", "timestamp": "…", "errorCode": null}`.
+
+## Chemins publics
+
+Les chemins publics sont accessibles sans access token. Par défaut :
+
+- `/api/auth/login`, `/api/auth/register` (seulement si l'inscription est activée), `/api/auth/refresh`, `/api/auth/confirm-email`, `/api/auth/forgot-password`, `/api/auth/reset-password` ;
+- `/oauth2/**` ;
+- `/v3/api-docs`, `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` ;
+- `/error` (pour qu'une erreur 400 ou 404 d'un endpoint public ne se transforme pas en 401).
+
+Tout le reste, y compris les endpoints de votre application, exige un access token valide (`Authorization: Bearer …`) ; sinon la réponse est **401** sans corps. Ajoutez vos propres chemins publics :
+
+```properties
+spring-boot-starter-auth.security.public-paths=/api/public/**,/actuator/health
 ```
-http://votre-serveur:port/swagger-ui.html
-```
-### 📍 swagger-ui
-![swagger ui](swagger-ui.png)
 
-## 🔧 Personnalisation
+La liste effective est aussi disponible en Java : `SecurityConfig.publicPaths(authProperties)`.
 
-### Configuration personnalisée du JWT
-Créez une classe de configuration :
-```java
-@Configuration
-public class CustomJwtConfig {
+## Inscription libre
 
-    @Bean
-    public JwtService customJwtService() {
-        return new CustomJwtService();
-    }
+`POST /api/auth/register` est actif par défaut. Avec `spring-boot-starter-auth.registration.enabled=false`, le contrôleur d'inscription n'est pas créé, la route n'est plus publique et répond **403** à tous, même si vous l'ajoutez à `security.public-paths`.
+
+Cette propriété ne concerne que l'inscription libre : si OAuth2 est activé, la première connexion via Google ou GitHub crée toujours le compte.
+
+## Access token et refresh token
+
+Le login renvoie une paire :
+
+```json
+{
+  "id": 1,
+  "token": "eyJhbGciOiJIUzI1NiJ9…",
+  "refreshToken": "q3VxQ0n9…",
+  "expiresIn": 900,
+  "refreshExpiresIn": 604800,
+  "type": "Bearer",
+  "username": "alice",
+  "roles": ["ROLE_USER"]
 }
 ```
 
-### Personnalisation du UserDetailsService
-```java
-@Service
-public class CustomUserDetailsService implements UserDetailsService {
+- `token` : l'**access token**, un JWT signé en HMAC-SHA (HS256, HS384 ou HS512 selon la longueur du secret) valable `access-token-ttl`. Claims : `sub` (username), `iss`, `iat`, `exp`, `roles`, plus ceux de vos [`JwtClaimsCustomizer`](#ajouter-des-claims--jwtclaimscustomizer). À envoyer dans `Authorization: Bearer …`.
+- `refreshToken` : le **refresh token**, une valeur opaque à usage unique valable `refresh-token-ttl`. Seul son hash est stocké en base.
+- `expiresIn`, `refreshExpiresIn` : durées de validité en secondes.
+- La réponse contient aussi les champs `email`, `firstName`, `lastName` et `message`, `null` au login.
 
-    @Override
-    public UserDetails loadUserByUsername(String username) {
-        // Votre implémentation
-    }
+Règles (ADR-0001) :
+
+- **Lignée** : chaque login (ou connexion OAuth2) ouvre une lignée, c'est-à-dire une session sur un appareil. Deux logins donnent deux lignées indépendantes.
+- **Rotation** : `POST /api/auth/refresh` avec `{"refreshToken": "…"}` renvoie une nouvelle paire et rend l'ancien refresh token inutilisable. Le nouveau refresh token vaut de nouveau `refresh-token-ttl` : une lignée utilisée régulièrement n'a pas de durée de vie maximale.
+- **Réutilisation** : présenter un refresh token déjà utilisé répond 401 et **révoque toute la lignée** ; le dernier refresh token de la lignée est alors refusé lui aussi. Deux refresh simultanés du même token comptent comme une réutilisation : remplacez toujours le refresh token stocké par celui de la réponse et sérialisez les refresh côté client.
+- **Refus** (401) : refresh token inconnu, expiré, révoqué ou réutilisé, ou utilisateur désactivé ou verrouillé. Dans ce dernier cas, le refresh token n'est ni consommé ni révoqué : la session reprend si le compte est réactivé avant son expiration.
+- **Logout** : `POST /api/auth/logout` avec l'access token et `{"refreshToken": "…"}` révoque la lignée de ce refresh token. Les autres lignées de l'utilisateur restent valides. Un refresh token inconnu ou appartenant à un autre utilisateur ne révoque rien (200).
+- **Réinitialisation du mot de passe** : révoque toutes les lignées de l'utilisateur.
+- **Access token** : il n'est jamais révoqué (pas de liste noire). Après un logout, une révocation ou la désactivation du compte, un access token déjà émis reste accepté jusqu'à son expiration (15 min par défaut).
+
+## Échecs du login
+
+| Situation | Code | Corps (`message`) |
+|---|---|---|
+| Mauvais mot de passe ou utilisateur inconnu | **401** | `Invalid username or password` (identique dans les deux cas) |
+| Compte inactif, mot de passe correct | **403** | `Account is not activated. Please check your email.` |
+| Compte verrouillé, mot de passe correct | **403** | `Account is locked. Please contact support.` |
+| Erreur inattendue (dont l'échec d'un `JwtClaimsCustomizer`) | **500** | message générique |
+
+Un compte inactif ou verrouillé n'est signalé qu'avec le bon mot de passe : la réponse ne révèle ni l'existence ni l'état d'un compte. Chaque tentative sur un compte existant est enregistrée dans l'historique de connexion, avec un motif d'échec (`BAD_CREDENTIALS`, `ACCOUNT_DISABLED`, `ACCOUNT_LOCKED`). Trois mauvais mots de passe consécutifs sur un compte actif le verrouillent pour 24 h et envoient un e-mail d'alerte ; un verrouillage échu est levé à la tentative suivante.
+
+## Données de l'utilisateur
+
+`PUT /api/auth/{userId}/profile` et `GET /api/auth/{userId}/login-history` n'agissent que sur l'utilisateur authentifié : si `{userId}` n'est pas l'`id` de l'utilisateur de l'access token, la réponse est **403** (y compris pour un `id` qui n'existe pas). Récupérez l'`id` dans la réponse du login ou via `GET /api/auth/current-user`.
+
+## Comptes et e-mails
+
+- **Inscription** : le compte reçoit le rôle `ROLE_USER` ; un e-mail de confirmation est envoyé avec le lien `{app.base-url}/api/auth/confirm-email?token=…`. Comme en 1.x, le compte est actif dès sa création : la confirmation de l'e-mail n'est pas exigée pour se connecter.
+- **Mot de passe oublié** : `POST /api/auth/forgot-password?email=…` envoie un e-mail contenant le lien `{app.base-url}/api/auth/reset-password?token=…` et le token lui-même. L'endpoint de réinitialisation attend un `POST` avec `token` et `newPassword` : faites pointer `app.base-url` vers une page de votre frontend qui collecte le nouveau mot de passe et appelle l'API, ou remplacez `IEmailService`.
+- **Verrouillage** : un e-mail d'alerte cite `app.support.email`.
+- **E-mails facultatifs** : sans `JavaMailSender` (aucun `spring.mail.host`), le starter démarre ; chaque e-mail est journalisé (WARN `No JavaMailSender configured…`) et n'est pas envoyé. Pour envoyer réellement, configurez `spring.mail.*`. Les modèles Thymeleaf sont `confirmation-email`, `reset-password-email` et `account-locked-email` ; pour d'autres contenus ou un autre canal, fournissez votre propre `IEmailService`.
+
+## Remplacer un bean
+
+Chaque bean du starter est déclaré `@ConditionalOnMissingBean` : déclarez un bean du même type dans votre application et celui du starter n'est pas créé.
+
+| Type (ou nom) | Bean du starter |
+|---|---|
+| `SecurityFilterChain` | chaîne de sécurité (chemins publics, filtre JWT, 401, OAuth2) |
+| `PasswordEncoder` | `BCryptPasswordEncoder` |
+| `AuthenticationProvider`, `AuthenticationManager`, `UserDetailsService` | authentification par username / mot de passe sur la table `auth_users` |
+| `IAuthService` | `AuthService` (login, inscription, refresh, logout, comptes) |
+| `IEmailService` | `EmailService` (SMTP + Thymeleaf) |
+| `JwtService` | émission et validation des access tokens |
+| `RefreshTokenService` | émission, rotation et révocation des refresh tokens |
+| `JwtAuthFilter`, bean nommé `jwtAuthFilterRegistration` | filtre qui lit `Authorization: Bearer …` (et désactivation de son enregistrement comme filtre servlet global) |
+| `AuthController`, `RegistrationController`, `GlobalExceptionHandler` | contrôleurs et gestion des erreurs |
+| `CustomOAuth2UserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 |
+| `CorsFilter`, bean nommé `authStarterCorsConfigurer` | [CORS](#cors) |
+| `OpenAPI` | description OpenAPI |
+| `IPUtils` | adresse IP enregistrée dans l'historique |
+
+Points d'attention :
+
+- **Chaîne de sécurité** : la vôtre remplace entièrement celle du starter (chemins publics, filtre JWT, OAuth2). Réutilisez le bean `JwtAuthFilter` et la liste des chemins publics :
+
+  ```java
+  @Bean
+  SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
+                                          AuthProperties authProperties) throws Exception {
+      return http
+              .csrf(csrf -> csrf.disable())
+              .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+              .authorizeHttpRequests(auth -> auth
+                      .requestMatchers(SecurityConfig.publicPaths(authProperties).toArray(String[]::new)).permitAll()
+                      .anyRequest().authenticated())
+              .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+              .build();
+  }
+  ```
+
+- **`JwtService`** : un `JwtService` fourni par l'application hôte **contourne les `JwtClaimsCustomizer`** (ils ne sont appliqués que par celui du starter). Pour ajouter des claims, préférez un customizer.
+- **`IAuthService`** : votre implémentation doit gérer `refresh(String)` et `logout(String)` selon les règles ci-dessus ; `OAuth2` utilise aussi `unlockWhenTimeExpired`.
+
+## Ajouter des claims : `JwtClaimsCustomizer`
+
+Déclarez un ou plusieurs beans `JwtClaimsCustomizer`. Chacun est appelé à chaque émission d'un access token (login, refresh, inscription, OAuth2), dans l'ordre `@Order`, avec l'utilisateur et la map mutable des claims, déjà remplie des claims standard.
+
+```java
+@Bean
+@Order(1)
+JwtClaimsCustomizer emailClaim() {
+    return (user, claims) -> claims.put("email", user.getEmail());
 }
 ```
 
-### Configuration OAuth2
-Pour activer l'authentification OAuth2 avec des fournisseurs comme Google, GitHub, etc., ajoutez la configuration suivante :
+- Claims **réservés** : `sub`, `iat`, `exp`, `roles`. Les modifier ou les retirer fait échouer l'émission. `iss` et tout autre claim peuvent être ajoutés ou remplacés.
+- Les valeurs doivent être sérialisables en JSON ; une valeur `null` n'apparaît pas dans le token.
+- Si un customizer lève une exception, touche un claim réservé ou ajoute une valeur non sérialisable, l'émission échoue (détail dans les logs) : le login et le refresh répondent **500** sans token, aucune lignée n'est ouverte et le refresh token présenté n'est pas consommé. À l'inscription, l'utilisateur est créé puis la réponse est 400 (`Failed to register user`) ; en OAuth2, la connexion est redirigée vers `failure-url`.
+- Les customizers sont résolus à chaque émission : ils peuvent dépendre de beans du starter.
+
+## OAuth2
+
+Connexion avec Google ou GitHub (Facebook et Twitter ne sont pas pris en charge). Une connexion réussie émet la même paire que le login et ouvre une lignée.
+
+Configuration :
 
 ```properties
-# Google OAuth2
-spring.security.oauth2.client.registration.google.client-id=your-client-id
-spring.security.oauth2.client.registration.google.client-secret=your-client-secret
-spring.security.oauth2.client.registration.google.scope=email,profile
-
-# GitHub OAuth2
-spring.security.oauth2.client.registration.github.client-id=your-client-id
-spring.security.oauth2.client.registration.github.client-secret=your-client-secret
-```
-
-### Exemple d'intégration OAuth2 complet
-
-Voici un exemple plus détaillé pour implémenter l'authentification OAuth2 avec ce starter :
-
-#### 1. Configuration dans application.properties
-
-```properties
-# Activation d'OAuth2
 spring-boot-starter-auth.oauth2.enabled=true
-spring-boot-starter-auth.oauth2.success-url=/dashboard
-spring-boot-starter-auth.oauth2.failure-url=/login?error=oauth2
+spring-boot-starter-auth.oauth2.success-url=https://app.example.com/oauth2/redirect
+spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
 
-# Configuration des fournisseurs OAuth2
 spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
 spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
 spring.security.oauth2.client.registration.google.scope=email,profile
 spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
+```
 
+- Le flux commence sur `GET /oauth2/authorize/{google|github}` ; le fournisseur rappelle `/oauth2/callback/{google|github}`. Déclarez donc `redirect-uri={baseUrl}/oauth2/callback/{registrationId}` dans la registration et la même URL dans la console du fournisseur (l'URL par défaut de Spring Boot, `/login/oauth2/code/…`, n'est pas celle du starter).
+- **Google** : déclarez explicitement `scope=email,profile`, sans `openid`. Le scope par défaut de Spring Boot pour Google contient `openid`, ce qui fait passer la connexion par OpenID Connect, chemin que le starter ne traite pas. L'e-mail doit être vérifié chez Google (`email_verified`).
+- **GitHub** : l'utilisateur doit avoir une adresse e-mail **publique** sur son profil, sinon la connexion est refusée.
+- `oauth2.enabled=true` sans aucune registration fait échouer le démarrage avec un message explicite. Des registrations sans `oauth2.enabled=true` n'activent rien.
+- **Comptes** : la première connexion crée un compte actif (même si l'inscription libre est désactivée), dont le `username` est l'e-mail et le rôle `USER`. Une connexion est refusée si cet e-mail est déjà le `username` d'un autre compte, s'il est déjà inscrit chez un autre fournisseur ou localement (pas de liaison de comptes), si le compte est désactivé ou verrouillé.
+- **Livraison des tokens** : le navigateur est redirigé vers `success-url` avec `token`, `refreshToken`, `expiresIn` et `refreshExpiresIn` en **paramètres de requête** (mêmes noms et unités que la réponse du login). Ces URL finissent dans l'historique du navigateur et dans les logs du serveur qui les reçoit : utilisez https, lisez les paramètres puis effacez-les de l'URL. Un WARN est journalisé au démarrage pour toute URL de redirection en `http` vers un hôte autre que la boucle locale.
+- **`redirect_uri`** : un paramètre `redirect_uri` n'est lu que sur la requête de callback ; dans le flux réel, le fournisseur ne le renvoie pas et rien ne le mémorise lors de `/oauth2/authorize`, donc la redirection se fait **toujours vers `success-url`**. S'il est présent, il n'est accepté que s'il correspond à une entrée de `authorized-redirect-uris` : même schéma, hôte et port, chemin identique ou sous-chemin, sans fragment, identifiants ni segment `..`. Liste vide : tout `redirect_uri` est refusé. Une entrée qui n'est pas une URL absolue `http(s)` valide fait échouer le démarrage.
+- **Échec** : redirection vers `failure-url?error=OAuth2 authentication refused` ; la cause précise n'est que journalisée.
+
+## CORS
+
+Deux mécanismes, hérités de la 1.x, sont actifs par défaut :
+
+- un `CorsFilter` (bean `corsFilter`), utilisé aussi par la chaîne de sécurité, configuré par `spring-boot-starter-auth.cors.*` et appliqué à `/api/**` et `/oauth2/**` ;
+- un configurateur Spring MVC (bean `authStarterCorsConfigurer`) qui autorise toute origine, sans identifiants, sur toutes les routes MVC.
+
+Les défauts (`allowed-origins=*` avec `allow-credentials=true`) acceptent toute origine : en production, listez vos origines dans `spring-boot-starter-auth.cors.allowed-origins`, et déclarez un bean `WebMvcConfigurer` nommé `authStarterCorsConfigurer` (ou votre propre `CorsFilter`) pour changer le reste.
+
+## Swagger UI
+
+springdoc publie la documentation sur `/swagger-ui.html` et `/v3/api-docs`, chemins publics par défaut. Le titre, la description et la version viennent de `spring-boot-starter-auth.swagger.*` ; un schéma de sécurité « Bearer Authentication » permet d'essayer les endpoints protégés avec un access token.
+
+![swagger ui](swagger-ui.png)
+
+## Schéma de base de données et purge
+
+Le starter utilise quatre tables dans la base de l'application hôte : `auth_users`, `auth_user_roles`, `login_history` et `refresh_tokens`. Il n'embarque pas de migrations :
+
+- laissez JPA les créer (`spring.jpa.hibernate.ddl-auto=update`) ;
+- ou créez-les par vos migrations Flyway/Liquibase avec le DDL PostgreSQL ou MySQL de la [note de migration](docs/migration-1.x-vers-2.0.md#schéma-complet-20-nouvelle-installation-postgresql), vérifié par les tests contre le schéma généré par Hibernate.
+
+Supprimer un utilisateur supprime ses lignes de `refresh_tokens` et de `login_history` (`ON DELETE CASCADE`). La table `auth_user_roles` n'a pas de cascade : une suppression par JPA (`UserRepository.delete…`) la vide, une suppression en SQL direct doit commencer par elle.
+
+Le starter supprime les refresh tokens expirés ou utilisés d'une lignée au fil des rotations et des révocations, mais ne purge pas globalement la table : le dernier refresh token d'une lignée révoquée ou abandonnée reste en base. Planifiez cette requête (tâche `@Scheduled`, cron SQL…) :
+
+<!-- sql:purge-refresh-tokens -->
+```sql
+DELETE FROM refresh_tokens
+WHERE expires_at < CURRENT_TIMESTAMP
+   OR revoked_at IS NOT NULL;
+```
+
+Elle conserve les refresh tokens déjà utilisés d'une lignée encore active : ils servent à détecter une réutilisation. Sous MySQL, Hibernate enregistre ces instants en UTC dans des colonnes `DATETIME(6)` : si le fuseau de la session MySQL n'est pas UTC, comparez à `UTC_TIMESTAMP(6)` au lieu de `CURRENT_TIMESTAMP`.
+
+`login_history` reçoit une ligne par tentative de connexion : purgez-la selon votre politique de conservation (par exemple `DELETE FROM login_history WHERE timestamp < …`).
+
+## Exemple de configuration complète
+
+Toutes les propriétés du starter, avec Google, GitHub et SMTP. Les valeurs `${…}` viennent de variables d'environnement.
+
+<!-- readme-example:complete -->
+```properties
+# --- Base de données (application hôte) ---
+spring.datasource.url=jdbc:postgresql://localhost:5432/app
+spring.datasource.username=app
+spring.datasource.password=${DB_PASSWORD}
+spring.jpa.hibernate.ddl-auto=update
+
+# --- Tokens ---
+spring-boot-starter-auth.jwt.secret=${JWT_SECRET}
+spring-boot-starter-auth.jwt.access-token-ttl=10m
+spring-boot-starter-auth.jwt.refresh-token-ttl=30d
+
+# --- Chemins publics ajoutés à ceux du starter ---
+spring-boot-starter-auth.security.public-paths=/api/public/**,/actuator/health
+
+# --- Inscription libre (OAuth2 crée toujours les comptes à la première connexion) ---
+spring-boot-starter-auth.registration.enabled=false
+
+# --- OAuth2 (Google et GitHub) ---
+spring-boot-starter-auth.oauth2.enabled=true
+spring-boot-starter-auth.oauth2.success-url=https://app.example.com/oauth2/redirect
+spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
+spring-boot-starter-auth.oauth2.authorized-redirect-uris=https://app.example.com/oauth2/redirect
+spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
+spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
+spring.security.oauth2.client.registration.google.scope=email,profile
+spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 spring.security.oauth2.client.registration.github.client-id=${GITHUB_CLIENT_ID}
 spring.security.oauth2.client.registration.github.client-secret=${GITHUB_CLIENT_SECRET}
 spring.security.oauth2.client.registration.github.scope=user:email,read:user
 spring.security.oauth2.client.registration.github.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 
-spring.security.oauth2.client.registration.facebook.client-id=${FACEBOOK_CLIENT_ID}
-spring.security.oauth2.client.registration.facebook.client-secret=${FACEBOOK_CLIENT_SECRET}
-spring.security.oauth2.client.registration.facebook.scope=email,public_profile
-spring.security.oauth2.client.registration.facebook.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
+# --- E-mails (facultatif : sans spring.mail.host, ils sont journalisés et non envoyés) ---
+spring.mail.host=${SMTP_HOST}
+spring.mail.port=587
+spring.mail.username=${SMTP_USERNAME}
+spring.mail.password=${SMTP_PASSWORD}
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
+app.email.from=no-reply@example.com
+app.support.email=support@example.com
+app.base-url=https://api.example.com
 
-# URIs de redirection autorisées après authentification
-spring-boot-starter-auth.oauth2.authorized-redirect-uris=http://localhost:8080/oauth2/redirect,http://localhost:3000/oauth2/redirect
+# --- CORS (chemins /api/** et /oauth2/**) ---
+spring-boot-starter-auth.cors.allowed-origins=https://app.example.com
+spring-boot-starter-auth.cors.allowed-methods=GET,POST,PUT,DELETE,PATCH,OPTIONS
+spring-boot-starter-auth.cors.allowed-headers=Authorization,Content-Type
+spring-boot-starter-auth.cors.exposed-headers=Authorization
+spring-boot-starter-auth.cors.allow-credentials=false
+spring-boot-starter-auth.cors.max-age=3600
+
+# --- Swagger / OpenAPI ---
+spring-boot-starter-auth.swagger.title=API de mon application
+spring-boot-starter-auth.swagger.description=Authentification et ressources
+spring-boot-starter-auth.swagger.version=2.0
 ```
 
-#### 2. Ajout des liens d'authentification dans votre formulaire de connexion (HTML)
+Les deux exemples de ce README sont des fichiers de test (`src/test/resources/readme/`) : le test `ReadmeExamplesTest` vérifie que le README les reproduit à l'identique et que l'application hôte de test démarre avec chacun.
 
-```html
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <title>Connexion</title>
-    <link rel="stylesheet" href="/css/style.css">
-</head>
-<body>
-    <div class="login-container">
-        <h1>Connexion</h1>
+## Licence
 
-        <!-- Formulaire de connexion standard -->
-        <form action="/api/auth/login" method="post">
-            <!-- Champs de connexion standard -->
-            <div class="form-group">
-                <label for="username">Nom d'utilisateur :</label>
-                <input type="text" id="username" name="username" required>
-            </div>
-            <div class="form-group">
-                <label for="password">Mot de passe :</label>
-                <input type="password" id="password" name="password" required>
-            </div>
-            <button type="submit" class="btn-primary">Se connecter</button>
-        </form>
-        
-        <div class="social-login">
-            <h3>Ou connectez-vous avec :</h3>
-            <div class="social-buttons">
-                <a href="/oauth2/authorization/google" class="btn-google">
-                    <img src="/images/google-icon.png" alt="Google"> Google
-                </a>
-                <a href="/oauth2/authorization/github" class="btn-github">
-                    <img src="/images/github-icon.png" alt="GitHub"> GitHub
-                </a>
-                <a href="/oauth2/authorization/facebook" class="btn-facebook">
-                    <img src="/images/facebook-icon.png" alt="Facebook"> Facebook
-                </a>
-            </div>
-        </div>
-        
-        <div class="register-link">
-            <p>Pas encore de compte ? <a href="/register">Inscrivez-vous</a></p>
-        </div>
-    </div>
-</body>
-</html>
-```
-
-#### 3. Personnalisation du traitement OAuth2 (facultatif)
-
-Si vous souhaitez personnaliser le comportement après une authentification OAuth2 réussie, vous pouvez créer un gestionnaire personnalisé :
-
-```java
-@Component
-public class CustomOAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
-    
-    @Autowired
-    private JwtService jwtService;
-    
-    @Value("${app.oauth2.default-redirect-uri}")
-    private String defaultRedirectUri;
-    
-    @Override
-    public void onAuthenticationSuccess(HttpServletRequest request, 
-                                        HttpServletResponse response, 
-                                        Authentication authentication) throws IOException, ServletException {
-        
-        OAuth2AuthenticationToken oauthToken = (OAuth2AuthenticationToken) authentication;
-        OAuth2User oauth2User = oauthToken.getPrincipal();
-        
-        // Générer un JWT pour l'utilisateur authentifié via OAuth2
-        String jwt = jwtService.generateToken(oauth2User);
-        
-        // Rediriger vers la page client avec le token
-        String targetUrl = UriComponentsBuilder.fromUriString(defaultRedirectUri)
-                .queryParam("token", jwt)
-                .build().toUriString();
-                
-        getRedirectStrategy().sendRedirect(request, response, targetUrl);
-    }
-}
-```
-
-#### 4. Intégration avec une application frontend (React, Angular, Vue.js)
-
-Exemple de code React pour gérer le callback OAuth2 :
-
-```jsx
-// OAuthRedirectHandler.jsx
-import React, { useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-
-const OAuth2RedirectHandler = () => {
-  const navigate = useNavigate();
-  const location = useLocation();
-  
-  useEffect(() => {
-    // Récupérer le token depuis les paramètres d'URL
-    const params = new URLSearchParams(location.search);
-    const token = params.get('token');
-    
-    if (token) {
-      // Stocker le token dans localStorage
-      localStorage.setItem('authToken', token);
-      
-      // Rediriger vers le tableau de bord
-      navigate('/dashboard');
-    } else {
-      // Gérer l'erreur d'authentification
-      navigate('/login?error=oauth2_failed');
-    }
-  }, [location, navigate]);
-
-  return (
-    <div className="oauth2-redirect">
-      Authentification en cours...
-    </div>
-  );
-};
-
-export default OAuth2RedirectHandler;
-```
-
-#### 5. Accès aux API protégées avec le token JWT
-
-Une fois l'authentification OAuth2 réussie et le token JWT obtenu, vous pouvez utiliser ce token pour accéder aux API protégées :
-
-```javascript
-// Exemple d'appel API avec le token d'authentification
-const fetchUserData = async () => {
-  try {
-    const token = localStorage.getItem('authToken');
-    
-    const response = await fetch('http://localhost:8082/api/auth/current-user', {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-    
-    if (!response.ok) {
-      throw new Error('Erreur lors de la récupération des données utilisateur');
-    }
-    
-    const userData = await response.json();
-    return userData;
-  } catch (error) {
-    console.error('Erreur:', error);
-    return null;
-  }
-};
-```
-
-#### 6. Architecture interne OAuth2
-
-Le starter fournit une architecture complète pour l'authentification OAuth2 :
-
-- `OAuth2AuthenticationSuccessHandler` : Gère les connexions réussies
-- `OAuth2AuthenticationFailureHandler` : Gère les échecs d'authentification
-- `OAuth2UserInfo` : Abstraction des informations utilisateur OAuth2
-- `OAuth2UserPrincipal` : Wrapper pour l'utilisateur OAuth2 authentifié
-- `OAuth2UserInfoFactory` : Fabrique d'informations utilisateur selon le fournisseur
-
-#### 7. Résolution des problèmes courants
-
-##### Erreurs CORS lors des callbacks OAuth2
-
-Ajoutez ces configurations à votre application.properties :
-
-```properties
-# Configuration CORS pour OAuth2
-spring.mvc.cors.allowed-origins=http://localhost:3000
-spring.mvc.cors.allowed-methods=GET,POST,PUT,DELETE,OPTIONS
-spring.mvc.cors.allowed-headers=*
-spring.mvc.cors.allow-credentials=true
-```
-
-##### Erreur "redirect_uri_mismatch"
-
-Assurez-vous que l'URI de redirection configurée dans la console du fournisseur OAuth2 correspond exactement à celle de votre application :
-```properties
-spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
-```
-
-##### Page blanche après redirection OAuth2
-
-Vérifiez que la configuration CORS est correcte et que le handler de succès OAuth2 redirige vers la bonne URL.
+MIT.
