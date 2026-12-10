@@ -96,7 +96,7 @@ curl http://localhost:8080/api/auth/current-user -H "Authorization: Bearer $ACCE
 | `spring-boot-starter-auth.oauth2.success-url` | `/` | URL vers laquelle le navigateur est redirigé, avec les tokens, après une connexion OAuth2 réussie. |
 | `spring-boot-starter-auth.oauth2.failure-url` | `/login?error=true` | URL de redirection après un échec OAuth2 (un paramètre `error` y est ajouté). |
 | `spring-boot-starter-auth.oauth2.authorized-redirect-uris` | vide | URL absolues `http(s)` acceptées pour un paramètre `redirect_uri` ; vide : tout `redirect_uri` est refusé. |
-| `spring-boot-starter-auth.cors.allowed-origins` | `*` | Origines autorisées (`*` : toute origine, par motif). |
+| `spring-boot-starter-auth.cors.allowed-origins` | aucun | Origines autorisées sur `/api/auth/**`, motifs acceptés (`https://*.example.com`). Absente : aucun filtre CORS du starter, aucune origine autorisée. `*` exige `allow-credentials=false`. |
 | `spring-boot-starter-auth.cors.allowed-methods` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | Méthodes autorisées. |
 | `spring-boot-starter-auth.cors.allowed-headers` | `Authorization,Content-Type,X-Requested-With,Accept,Origin,Access-Control-Request-Method,Access-Control-Request-Headers` | En-têtes autorisés. |
 | `spring-boot-starter-auth.cors.exposed-headers` | `Authorization` | En-têtes exposés au navigateur. |
@@ -241,7 +241,7 @@ Chaque bean du starter est déclaré `@ConditionalOnMissingBean` : déclarez un 
 | `JwtAuthFilter`, bean nommé `jwtAuthFilterRegistration` | filtre qui lit `Authorization: Bearer …` (et désactivation de son enregistrement comme filtre servlet global) |
 | `AuthController`, `RegistrationController`, `GlobalExceptionHandler` | contrôleurs et gestion des erreurs |
 | `CustomOAuth2UserService`, `CustomOidcUserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 et OpenID Connect |
-| `CorsFilter`, bean nommé `authStarterCorsConfigurer` | [CORS](#cors) |
+| bean nommé `authStarterCorsFilter` (`FilterRegistrationBean<CorsFilter>`) | [CORS](#cors) |
 | `OpenAPI` | description OpenAPI |
 | `IPUtils` | adresse IP enregistrée dans l'historique |
 
@@ -311,12 +311,19 @@ spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/
 
 ## CORS
 
-Deux mécanismes, hérités de la 1.x, sont actifs par défaut :
+Le starter n'applique **aucune** règle CORS aux routes de votre application : sa chaîne de sécurité utilise votre politique (bean `corsFilter`, bean `corsConfigurationSource` ou mappings CORS Spring MVC via un `WebMvcConfigurer`).
 
-- un `CorsFilter` (bean `corsFilter`), utilisé aussi par la chaîne de sécurité, configuré par `spring-boot-starter-auth.cors.*` et appliqué à `/api/**` et `/oauth2/**` ;
-- un configurateur Spring MVC (bean `authStarterCorsConfigurer`) qui autorise toute origine, sans identifiants, sur toutes les routes MVC.
+Pour ses propres endpoints (`/api/auth/**`), il n'autorise aucune origine par défaut. Listez vos origines pour activer son filtre CORS :
 
-Les défauts (`allowed-origins=*` avec `allow-credentials=true`) acceptent toute origine : en production, listez vos origines dans `spring-boot-starter-auth.cors.allowed-origins`, et déclarez un bean `WebMvcConfigurer` nommé `authStarterCorsConfigurer` (ou votre propre `CorsFilter`) pour changer le reste.
+```properties
+spring-boot-starter-auth.cors.allowed-origins=https://app.example.com,https://*.example.com
+```
+
+- Le filtre (bean `authStarterCorsFilter`) ne couvre que `/api/auth/**` et passe avant la chaîne de sécurité : les requêtes préalables (`OPTIONS`) vers les endpoints protégés reçoivent leur réponse sans token. Une origine non listée reçoit **403** sur une requête préalable.
+- Les autres propriétés `spring-boot-starter-auth.cors.*` (méthodes, en-têtes, credentials, durée de cache) ne s'appliquent que si `allowed-origins` est défini.
+- `allowed-origins=*` n'est accepté qu'avec `allow-credentials=false` : combiné à `allow-credentials=true` (défaut), le démarrage échoue avec un message qui nomme les deux propriétés.
+- Les endpoints `/oauth2/**` sont des navigations (redirections), pas des appels XHR : ils ne sont pas couverts.
+- Pour une autre politique sur `/api/auth/**`, déclarez votre propre bean nommé `authStarterCorsFilter`.
 
 ## Swagger UI
 
@@ -395,7 +402,7 @@ app.email.from=no-reply@example.com
 app.support.email=support@example.com
 app.base-url=https://api.example.com
 
-# --- CORS (chemins /api/** et /oauth2/**) ---
+# --- CORS (endpoints /api/auth/** du starter) ---
 spring-boot-starter-auth.cors.allowed-origins=https://app.example.com
 spring-boot-starter-auth.cors.allowed-methods=GET,POST,PUT,DELETE,PATCH,OPTIONS
 spring-boot-starter-auth.cors.allowed-headers=Authorization,Content-Type

@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -76,7 +77,9 @@ public class SecurityConfig {
         boolean registrationEnabled = authProperties.getRegistration().isEnabled();
         RequestMatcher registerMatcher = PathPatternRequestMatcher.withDefaults().matcher(REGISTER_PATH);
 
-        http.cors(cors -> cors.configure(http))
+        // CORS de l'hôte (bean corsFilter, corsConfigurationSource ou mappings Spring MVC) ; celui du starter
+        // est un filtre limité à /api/auth/** placé avant la chaîne (CorsConfig).
+        http.cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exceptions -> {
