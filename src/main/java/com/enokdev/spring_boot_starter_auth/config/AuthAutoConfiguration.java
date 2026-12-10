@@ -8,6 +8,7 @@ import com.enokdev.spring_boot_starter_auth.controllers.RegistrationController;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.exeption.GlobalExceptionHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
+import com.enokdev.spring_boot_starter_auth.oauth2.CustomOidcUserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
@@ -151,6 +152,15 @@ public class AuthAutoConfiguration {
     @ConditionalOnMissingBean(CustomOAuth2UserService.class)
     public CustomOAuth2UserService customOAuth2UserService(UserRepository userRepository, IAuthService authService) {
         return new CustomOAuth2UserService(userRepository, authService);
+    }
+
+    /**
+     * Connexions OpenID Connect (Google avec le scope {@code openid}) : mêmes règles que {@link CustomOAuth2UserService}.
+     */
+    @Bean
+    @ConditionalOnMissingBean(CustomOidcUserService.class)
+    public CustomOidcUserService customOidcUserService(UserRepository userRepository, IAuthService authService) {
+        return new CustomOidcUserService(userRepository, authService);
     }
 
     @Bean
