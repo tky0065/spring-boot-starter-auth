@@ -34,4 +34,13 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("delete from RefreshToken r where r.lineageId = :lineageId"
             + " and (r.usedAt is not null or r.expiresAt <= :now)")
     int deleteUsedOrExpiredInLineage(@Param("lineageId") String lineageId, @Param("now") Instant now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update RefreshToken r set r.revokedAt = :now where r.user.id = :userId and r.revokedAt is null")
+    int revokeAllOfUser(@Param("userId") Long userId, @Param("now") Instant now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from RefreshToken r where r.user.id = :userId"
+            + " and (r.usedAt is not null or r.expiresAt <= :now)")
+    int deleteUsedOrExpiredOfUser(@Param("userId") Long userId, @Param("now") Instant now);
 }

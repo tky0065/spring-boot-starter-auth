@@ -136,8 +136,21 @@ public class AuthService implements IAuthService {
 
     @Override
     public AuthResponse refresh(String refreshToken) {
-        RefreshTokenService.IssuedRefreshToken issued = refreshTokenService.rotate(refreshToken);
+        RefreshTokenService.IssuedRefreshToken issued = refreshTokenService.rotate(refreshToken, this::mayRefresh);
         return tokenPair(issued.user(), issued);
+    }
+
+    /**
+     * Un utilisateur désactivé ou verrouillé ne fait pas de refresh ; un verrouillage échu est levé comme au login.
+     */
+    private boolean mayRefresh(AuthUser user) {
+        if (!user.isEnabled()) {
+            return false;
+        }
+        if (!user.isAccountNonLocked()) {
+            unlockWhenTimeExpired(user);
+        }
+        return user.isAccountNonLocked();
     }
 
     private AuthResponse tokenPair(AuthUser user, RefreshTokenService.IssuedRefreshToken refreshToken) {
@@ -199,7 +212,8 @@ public class AuthService implements IAuthService {
 
 
     @Override
-    public void logout() {
+    public void logout(String refreshToken) {
+        refreshTokenService.revokeLineageOf(refreshToken, getCurrentUser().getId());
         SecurityContextHolder.clearContext();
     }
     @Override
@@ -289,6 +303,9 @@ public class AuthService implements IAuthService {
         if (user.getResetTokenExpiry().isBefore(LocalDateTime.now())) {
             throw new TokenExpiredException("Reset token has expired");
         }
+
+        // Révoquer d'abord : un échec ensuite oblige seulement à se reconnecter, jamais l'inverse.
+        refreshTokenService.revokeAllLineages(user);
 
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setResetToken(null);

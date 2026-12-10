@@ -18,6 +18,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Émission, rotation et révocation des refresh tokens (ADR-0001).
@@ -60,6 +61,16 @@ public class RefreshTokenService {
      *                                      (la lignée est alors révoquée) ou expiré
      */
     public IssuedRefreshToken rotate(String value) {
+        return rotate(value, user -> true);
+    }
+
+    /**
+     * Rotation réservée aux utilisateurs acceptés par {@code userMayRefresh} (contrôlé après le token et avant
+     * la rotation). Un refus ne consomme ni ne révoque le refresh token.
+     *
+     * @throws InvalidRefreshTokenException comme {@link #rotate(String)}, ou si l'utilisateur est refusé
+     */
+    public IssuedRefreshToken rotate(String value, Predicate<AuthUser> userMayRefresh) {
         Instant now = clock.instant();
         RefreshToken current = find(value)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Unknown refresh token"));
@@ -73,6 +84,9 @@ public class RefreshTokenService {
         }
         if (!current.getExpiresAt().isAfter(now)) {
             throw new InvalidRefreshTokenException("Refresh token expired");
+        }
+        if (!userMayRefresh.test(current.getUser())) {
+            throw new InvalidRefreshTokenException("User may not refresh (disabled or locked)");
         }
         if (repository.markUsed(current.getId(), now) == 0) {
             // Un usage concurrent ou une révocation est passé avant nous.
@@ -88,6 +102,32 @@ public class RefreshTokenService {
      */
     public void revokeLineage(String lineageId) {
         revoke(lineageId, clock.instant());
+    }
+
+    /**
+     * Logout : révoque la lignée du refresh token présenté s'il appartient à {@code userId}.
+     * Un refresh token inconnu ou appartenant à un autre utilisateur ne révoque rien.
+     *
+     * @return {@code true} si une lignée a été révoquée
+     */
+    public boolean revokeLineageOf(String value, Long userId) {
+        Optional<RefreshToken> token = find(value)
+                .filter(t -> userId != null && userId.equals(t.getUser().getId()));
+        if (token.isEmpty()) {
+            log.debug("Logout with an unknown or foreign refresh token: nothing revoked");
+            return false;
+        }
+        revoke(token.get().getLineageId(), clock.instant());
+        return true;
+    }
+
+    /**
+     * Révoque toutes les lignées de l'utilisateur (réinitialisation du mot de passe).
+     */
+    public void revokeAllLineages(AuthUser user) {
+        Instant now = clock.instant();
+        repository.revokeAllOfUser(user.getId(), now);
+        repository.deleteUsedOrExpiredOfUser(user.getId(), now);
     }
 
     public Duration getRefreshTokenTtl() {

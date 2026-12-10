@@ -102,9 +102,9 @@ public class AuthController {
 
 
     @PostMapping("/logout")
-    @Operation(summary = "Déconnexion")
-    public ResponseEntity<Void> logout() {
-        authService.logout();
+    @Operation(summary = "Déconnexion : révoque la lignée du refresh token présenté ; l'access token expire seul")
+    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshRequest refreshRequest) {
+        authService.logout(refreshRequest.getRefreshToken());
         return ResponseEntity.ok().build();
     }
 
