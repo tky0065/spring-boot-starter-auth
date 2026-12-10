@@ -127,6 +127,20 @@ class LoginFailureStatusTest {
     }
 
     @Test
+    void failureReasonIsRecordedAndDeletingAUserRemovesItsHistory() throws Exception {
+        login("alice", WRONG).andExpect(status().isUnauthorized());
+        login("alice", PASSWORD).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM login_history WHERE success = false", String.class))
+                .isEqualTo("BAD_CREDENTIALS");
+
+        userRepository.delete(userRepository.findByUsername("alice").orElseThrow());
+
+        assertThat(count("login_history")).isZero();
+        assertThat(count("refresh_tokens")).isZero();
+    }
+
+    @Test
     void repeatedFailuresLockTheAccount() throws Exception {
         for (int i = 0; i < 3; i++) {
             login("alice", WRONG).andExpect(status().isUnauthorized());
