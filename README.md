@@ -97,7 +97,7 @@ curl http://localhost:8080/api/auth/current-user -H "Authorization: Bearer $ACCE
 | `spring-boot-starter-auth.oauth2.success-url` | `/` | URL vers laquelle le navigateur est redirigé, avec les tokens, après une connexion OAuth2 réussie. |
 | `spring-boot-starter-auth.oauth2.failure-url` | `/login?error=true` | URL de redirection après un échec OAuth2 (un paramètre `error` y est ajouté). |
 | `spring-boot-starter-auth.oauth2.authorized-redirect-uris` | vide | URL absolues `http(s)` acceptées pour un paramètre `redirect_uri` ; vide : tout `redirect_uri` est refusé. |
-| `spring-boot-starter-auth.cors.allowed-origins` | `*` | Origines autorisées (`*` : toute origine, par motif). |
+| `spring-boot-starter-auth.cors.allowed-origins` | aucun | Origines autorisées sur `/api/auth/**`, motifs acceptés (`https://*.example.com`). Absente : aucun filtre CORS du starter, aucune origine autorisée. `*` exige `allow-credentials=false`. |
 | `spring-boot-starter-auth.cors.allowed-methods` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | Méthodes autorisées. |
 | `spring-boot-starter-auth.cors.allowed-headers` | `Authorization,Content-Type,X-Requested-With,Accept,Origin,Access-Control-Request-Method,Access-Control-Request-Headers` | En-têtes autorisés. |
 | `spring-boot-starter-auth.cors.exposed-headers` | `Authorization` | En-têtes exposés au navigateur. |
@@ -133,7 +133,7 @@ Ces valeurs ne sont pas configurables en 2.0 :
 
 | Méthode et chemin | Accès | Entrée | Réponses |
 |---|---|---|---|
-| `POST /api/auth/register` | public si l'inscription est activée | JSON `username`, `email`, `password` (6 caractères min.), `firstName`, `lastName` | 200 : `type`, `username`, `roles`, `email`, `firstName`, `lastName`, plus `token` (access token seul) uniquement si la [confirmation de l'e-mail](#confirmation-de-le-mail) n'est pas exigée ; 400 : e-mail déjà inscrit ou corps invalide ; 403 : inscription désactivée |
+| `POST /api/auth/register` | public si l'inscription est activée | JSON `username`, `email`, `password` (6 caractères min.), `firstName`, `lastName` | 200 : `type`, `username`, `roles`, `email`, `firstName`, `lastName`, plus `token` (access token seul) si la [confirmation de l'e-mail](#confirmation-de-le-mail) n'est pas exigée, sinon `token` vaut `null` ; 400 : e-mail déjà inscrit ou corps invalide ; 403 : inscription désactivée |
 | `POST /api/auth/login` | public | JSON `username`, `password` | 200 : paire de tokens ; 401, 403, 500 : voir [Échecs du login](#échecs-du-login) ; 400 : corps invalide |
 | `POST /api/auth/refresh` | public | JSON `refreshToken` | 200 : nouvelle paire ; 401 : refresh token refusé |
 | `POST /api/auth/logout` | access token | JSON `refreshToken` | 200 ; 400 : corps absent ; 401 : sans access token |
@@ -254,8 +254,8 @@ Chaque bean du starter est déclaré `@ConditionalOnMissingBean` : déclarez un 
 | `RefreshTokenService` | émission, rotation et révocation des refresh tokens |
 | `JwtAuthFilter`, bean nommé `jwtAuthFilterRegistration` | filtre qui lit `Authorization: Bearer …` (et désactivation de son enregistrement comme filtre servlet global) |
 | `AuthController`, `RegistrationController`, `GlobalExceptionHandler` | contrôleurs et gestion des erreurs |
-| `CustomOAuth2UserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 |
-| `CorsFilter`, bean nommé `authStarterCorsConfigurer` | [CORS](#cors) |
+| `CustomOAuth2UserService`, `CustomOidcUserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 et OpenID Connect |
+| bean nommé `authStarterCorsFilter` (`FilterRegistrationBean<CorsFilter>`) | [CORS](#cors) |
 | `OpenAPI` | description OpenAPI |
 | `IPUtils` | adresse IP enregistrée dans l'historique |
 
@@ -311,12 +311,11 @@ spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
 
 spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
 spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
-spring.security.oauth2.client.registration.google.scope=email,profile
 spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 ```
 
 - Le flux commence sur `GET /oauth2/authorize/{google|github}` ; le fournisseur rappelle `/oauth2/callback/{google|github}`. Déclarez donc `redirect-uri={baseUrl}/oauth2/callback/{registrationId}` dans la registration et la même URL dans la console du fournisseur (l'URL par défaut de Spring Boot, `/login/oauth2/code/…`, n'est pas celle du starter).
-- **Google** : déclarez explicitement `scope=email,profile`, sans `openid`. Le scope par défaut de Spring Boot pour Google contient `openid`, ce qui fait passer la connexion par OpenID Connect, chemin que le starter ne traite pas. L'e-mail doit être vérifié chez Google (`email_verified`).
+- **Google** : les scopes par défaut de Spring Boot (`openid`, `profile`, `email`) conviennent ; inutile de déclarer `scope`. Avec `openid`, la connexion passe par OpenID Connect (`CustomOidcUserService`), sinon par OAuth2 (`CustomOAuth2UserService`) : mêmes règles et même paire de tokens dans les deux cas. L'e-mail doit être vérifié chez Google (claim `email_verified`).
 - **GitHub** : l'utilisateur doit avoir une adresse e-mail **publique** sur son profil, sinon la connexion est refusée.
 - `oauth2.enabled=true` sans aucune registration fait échouer le démarrage avec un message explicite. Des registrations sans `oauth2.enabled=true` n'activent rien.
 - **Comptes** : la première connexion crée un compte actif (même si l'inscription libre est désactivée), dont le `username` est l'e-mail et le rôle `USER`. Le claim `roles` des access tokens diffère donc selon l'origine du compte : `USER` pour un compte OAuth2, `ROLE_USER` pour un compte local (voir #19). Tenez-en compte dans vos règles d'autorisation (`hasRole`, `hasAuthority`). Une connexion est refusée si cet e-mail est déjà le `username` d'un autre compte, s'il est déjà inscrit chez un autre fournisseur ou localement (pas de liaison de comptes), si le compte est désactivé ou verrouillé.
@@ -326,12 +325,19 @@ spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/
 
 ## CORS
 
-Deux mécanismes, hérités de la 1.x, sont actifs par défaut :
+Le starter n'applique **aucune** règle CORS aux routes de votre application : sa chaîne de sécurité utilise votre politique (bean `corsFilter`, bean `corsConfigurationSource` ou mappings CORS Spring MVC via un `WebMvcConfigurer`).
 
-- un `CorsFilter` (bean `corsFilter`), utilisé aussi par la chaîne de sécurité, configuré par `spring-boot-starter-auth.cors.*` et appliqué à `/api/**` et `/oauth2/**` ;
-- un configurateur Spring MVC (bean `authStarterCorsConfigurer`) qui autorise toute origine, sans identifiants, sur toutes les routes MVC.
+Pour ses propres endpoints (`/api/auth/**`), il n'autorise aucune origine par défaut. Listez vos origines pour activer son filtre CORS :
 
-Les défauts (`allowed-origins=*` avec `allow-credentials=true`) acceptent toute origine : en production, listez vos origines dans `spring-boot-starter-auth.cors.allowed-origins`, et déclarez un bean `WebMvcConfigurer` nommé `authStarterCorsConfigurer` (ou votre propre `CorsFilter`) pour changer le reste.
+```properties
+spring-boot-starter-auth.cors.allowed-origins=https://app.example.com,https://*.example.com
+```
+
+- Le filtre (bean `authStarterCorsFilter`) ne couvre que `/api/auth/**` et passe avant la chaîne de sécurité : les requêtes préalables (`OPTIONS`) vers les endpoints protégés reçoivent leur réponse sans token. Une origine non listée reçoit **403** sur une requête préalable.
+- Les autres propriétés `spring-boot-starter-auth.cors.*` (méthodes, en-têtes, credentials, durée de cache) ne s'appliquent que si `allowed-origins` est défini.
+- `allowed-origins=*` n'est accepté qu'avec `allow-credentials=false` : combiné à `allow-credentials=true` (défaut), le démarrage échoue avec un message qui nomme les deux propriétés.
+- Les endpoints `/oauth2/**` sont des navigations (redirections), pas des appels XHR : ils ne sont pas couverts.
+- Pour une autre politique sur `/api/auth/**`, déclarez votre propre bean nommé `authStarterCorsFilter`.
 
 ## Swagger UI
 
@@ -393,7 +399,6 @@ spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
 spring-boot-starter-auth.oauth2.authorized-redirect-uris=https://app.example.com/oauth2/redirect
 spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
 spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
-spring.security.oauth2.client.registration.google.scope=email,profile
 spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 spring.security.oauth2.client.registration.github.client-id=${GITHUB_CLIENT_ID}
 spring.security.oauth2.client.registration.github.client-secret=${GITHUB_CLIENT_SECRET}
@@ -411,7 +416,7 @@ app.email.from=no-reply@example.com
 app.support.email=support@example.com
 app.base-url=https://api.example.com
 
-# --- CORS (chemins /api/** et /oauth2/**) ---
+# --- CORS (endpoints /api/auth/** du starter) ---
 spring-boot-starter-auth.cors.allowed-origins=https://app.example.com
 spring-boot-starter-auth.cors.allowed-methods=GET,POST,PUT,DELETE,PATCH,OPTIONS
 spring-boot-starter-auth.cors.allowed-headers=Authorization,Content-Type

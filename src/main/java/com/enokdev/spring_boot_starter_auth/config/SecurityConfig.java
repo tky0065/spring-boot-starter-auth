@@ -1,6 +1,7 @@
 package com.enokdev.spring_boot_starter_auth.config;
 
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
+import com.enokdev.spring_boot_starter_auth.oauth2.CustomOidcUserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.ObjectProvider;
@@ -9,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -66,6 +68,7 @@ public class SecurityConfig {
                                            OAuth2Properties oAuth2Properties,
                                            JwtAuthFilter jwtAuthFilter,
                                            ObjectProvider<CustomOAuth2UserService> customOAuth2UserService,
+                                           ObjectProvider<CustomOidcUserService> customOidcUserService,
                                            ObjectProvider<OAuth2AuthenticationSuccessHandler> successHandler,
                                            ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler,
                                            ObjectProvider<ClientRegistrationRepository> clientRegistrations)
@@ -74,7 +77,9 @@ public class SecurityConfig {
         boolean registrationEnabled = authProperties.getRegistration().isEnabled();
         RequestMatcher registerMatcher = PathPatternRequestMatcher.withDefaults().matcher(REGISTER_PATH);
 
-        http.cors(cors -> cors.configure(http))
+        // CORS de l'hôte (bean corsFilter, corsConfigurationSource ou mappings Spring MVC) ; celui du starter
+        // est un filtre limité à /api/auth/** placé avant la chaîne (CorsConfig).
+        http.cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exceptions -> {
@@ -102,7 +107,9 @@ public class SecurityConfig {
             http.oauth2Login(oauth2 -> oauth2
                     .authorizationEndpoint(endpoint -> endpoint.baseUri("/oauth2/authorize"))
                     .redirectionEndpoint(endpoint -> endpoint.baseUri("/oauth2/callback/*"))
-                    .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService.getObject()))
+                    .userInfoEndpoint(userInfo -> userInfo
+                            .userService(customOAuth2UserService.getObject())
+                            .oidcUserService(customOidcUserService.getObject()))
                     .successHandler(successHandler.getObject())
                     .failureHandler(failureHandler.getObject()));
         }

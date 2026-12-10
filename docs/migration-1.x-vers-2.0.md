@@ -9,7 +9,8 @@ En résumé, pour la plupart des applications hôtes :
 3. Définir `spring-boot-starter-auth.jwt.secret` (au moins 32 octets) et supprimer les propriétés retirées.
 4. Créer la table `refresh_tokens` et passer la clé étrangère de `login_history` en `ON DELETE CASCADE` (DDL plus bas), sauf si `ddl-auto` gère votre schéma.
 5. Côté client : envoyer l'access token sur les endpoints désormais protégés, conserver le refresh token, appeler `POST /api/auth/refresh` et envoyer le refresh token au logout, traiter les codes 401/403 du login.
-6. Marquer les comptes locaux existants comme confirmés (ou désactiver l'exigence) : par défaut, un compte dont l'e-mail n'est pas confirmé ne peut plus se connecter (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
+6. Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (plus aucune origine autorisée par défaut) et déclarer votre propre politique CORS pour vos routes.
+7. Marquer les comptes locaux existants comme confirmés (ou désactiver l'exigence) : par défaut, un compte dont l'e-mail n'est pas confirmé ne peut plus se connecter (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
 
 Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé de signature change) : les utilisateurs doivent se reconnecter une fois.
 
@@ -51,7 +52,8 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | `app.email.from`, `app.base-url`, `app.support.email` (obligatoires : `@Value` sans valeur par défaut) | facultatives, défauts `no-reply@localhost`, `http://localhost:8080`, `support@localhost` | Les définir dès que vous envoyez des e-mails. `app.base-url` valait `http://localhost:8082` en 1.x. |
 | `app.security.max-failed-attempts`, `app.security.lock-duration-hours` (documentées, jamais lues) | n'existent pas | Les retirer : le verrouillage reste fixé à 3 échecs et 24 h. |
 | `app.oauth2.default-redirect-uri` (fichier d'exemple 1.x, jamais lue) | n'existe pas | La retirer ; utiliser `spring-boot-starter-auth.oauth2.success-url`. |
-| `spring-boot-starter-auth.oauth2.*`, `spring-boot-starter-auth.swagger.*`, `spring-boot-starter-auth.cors.*` | inchangées (noms et défauts) | Voir les changements de comportement OAuth2 plus bas. |
+| `spring-boot-starter-auth.oauth2.*`, `spring-boot-starter-auth.swagger.*` | inchangées (noms et défauts) | Voir les changements de comportement OAuth2 plus bas. |
+| `spring-boot-starter-auth.cors.allowed-origins` (défaut `*`) | **aucun défaut** ; `*` refusé au démarrage avec `allow-credentials=true` | Voir « CORS » plus bas. Les autres `spring-boot-starter-auth.cors.*` gardent noms et défauts. |
 
 ## Endpoints protégés et chemins publics
 
@@ -92,7 +94,7 @@ En 1.x, la confirmation de l'e-mail n'avait aucun effet : tout compte était act
 |---|---|
 | **Rupture** : par défaut (`registration.require-email-verification=true`), un compte local dont l'e-mail n'est pas confirmé (`email_verified = false`) ne peut plus se connecter : login **403** `Email not verified. Please check your email.` (seulement avec le bon mot de passe), refresh **401**. Cela touche **tous les comptes locaux 1.x existants** : en 1.x, `email_verified` restait toujours `false`. | Avant de déployer, soit marquer les comptes existants comme confirmés : `UPDATE auth_users SET email_verified = TRUE WHERE provider = 'LOCAL' OR provider IS NULL;` (MySQL : `= 1`), soit garder le comportement 1.x avec `spring-boot-starter-auth.registration.require-email-verification=false`. |
 | `GET /api/auth/confirm-email?token=…` met désormais `email_verified` à vrai (en 1.x il mettait `enabled` à vrai, déjà vrai). Le token ne sert qu'une fois et n'expire pas. | Rien. |
-| `enabled` est l'interrupteur de l'administration : vrai à l'inscription, il n'est plus écrasé à l'insertion (`prePersist` conserve aussi `email_verified`), et la confirmation de l'e-mail ne réactive pas un compte désactivé. | Si vous créez des utilisateurs vous-même, renseigner `enabled` et `emailVerified` (défauts : `true` et `false`). |
+| `enabled` est l'interrupteur de l'administration : vrai à l'inscription, il n'est plus écrasé à l'insertion (`prePersist` conserve aussi `email_verified`), et la confirmation de l'e-mail ne réactive pas un compte désactivé. | Si vous créez des utilisateurs vous-même, renseigner `enabled` et `emailVerified` (défauts : `true` et `false`) : un utilisateur local créé directement par le dépôt avec `emailVerified = false` reçoit désormais 403 au login tant que l'exigence est active. La règle s'applique au login et au refresh ; un access token déjà émis reste valide jusqu'à son expiration. |
 | Comptes OAuth2 (Google, GitHub) : non concernés par la règle. | Rien. |
 
 ## API Java
@@ -116,9 +118,17 @@ En 1.x, la confirmation de l'e-mail n'avait aucun effet : tout compte était act
 | `redirect_uri` : en 1.x, toute URI était acceptée si `authorized-redirect-uris` était vide, et la comparaison était un simple « commence par ». En 2.0 une URI n'est acceptée que si elle correspond à une entrée de la liste (même schéma, hôte et port ; chemin identique ou sous-chemin ; ni fragment, ni identifiants, ni `..`) ; liste vide = toujours refusée. Une entrée invalide fait échouer le démarrage. | Lister les URL exactes de vos frontends dans `authorized-redirect-uris`. Dans le flux réel, `redirect_uri` n'est pas transmis jusqu'au callback : la redirection se fait vers `success-url`. Configurez donc `success-url`. |
 | Échec : redirection vers `failure-url` avec `error=OAuth2 authentication refused` (motif générique, la cause n'est que journalisée). | Ne pas dépendre du texte précis de l'erreur. |
 | Les comptes OAuth2 ont désormais l'e-mail comme `username` (sujet des access tokens) ; les comptes 1.x sans `username` le reçoivent à leur prochaine connexion. Si cet e-mail est déjà le `username` d'un autre compte, ou déjà inscrit chez un autre fournisseur, la connexion est refusée (pas de liaison de comptes). | Vérifier les éventuels conflits `username` / e-mail dans vos données. |
+| Google avec les scopes par défaut de Spring Boot (`openid` inclus) passe par OpenID Connect, désormais traité par le starter (`CustomOidcUserService`, nouveau bean remplaçable) avec les mêmes règles et la même paire de tokens. | Rien : inutile de déclarer `scope` pour Google. Pour personnaliser ce traitement, déclarer un bean qui étend `CustomOidcUserService` : un simple bean `OidcUserService` n'est plus utilisé par la chaîne du starter. |
 | Google : `email_verified` doit être vrai. GitHub : l'utilisateur doit avoir une adresse e-mail publique. Un compte désactivé ou verrouillé est refusé. | Prévenir les utilisateurs concernés. |
 | `oauth2.enabled=true` sans aucune `spring.security.oauth2.client.registration.*` fait échouer le démarrage avec un message explicite. | Déclarer au moins un fournisseur (Google ou GitHub ; Facebook et Twitter ne sont pas pris en charge). |
 | Un WARN est journalisé au démarrage pour toute URL de redirection en `http` hors boucle locale. | Passer en https. |
+
+## CORS
+
+| Changement | Action |
+|---|---|
+| Le configurateur Spring MVC `authStarterCorsConfigurer` (toute origine sur **toutes** les routes, `/**`) est supprimé : le starter n'impose plus de politique CORS aux routes de votre application, et sa chaîne de sécurité utilise la vôtre (bean `corsFilter`, `corsConfigurationSource` ou mappings CORS Spring MVC). | Si votre front appelait vos propres endpoints en cross-origin grâce au starter, déclarer votre politique CORS (par exemple un `WebMvcConfigurer` avec `addCorsMappings`). Un bean `authStarterCorsConfigurer` que vous déclariez pour le neutraliser est désormais inutile. |
+| Le `CorsFilter` du starter (bean `corsFilter`, `/api/**` et `/oauth2/**`, défaut `allowed-origins=*` avec credentials : toute origine reflétée avec credentials) est remplacé par le bean `authStarterCorsFilter`, limité à `/api/auth/**` et actif seulement si `spring-boot-starter-auth.cors.allowed-origins` est défini. Sans cette propriété, aucune origine n'est autorisée sur les endpoints du starter. | Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (motifs acceptés, `https://*.example.com`). `*` n'est accepté qu'avec `spring-boot-starter-auth.cors.allow-credentials=false`, sinon le démarrage échoue. Pour remplacer la politique du starter, déclarer un bean nommé `authStarterCorsFilter` (un bean `CorsFilter` ne la remplace plus). |
 
 ## Base de données
 

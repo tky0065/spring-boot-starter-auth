@@ -8,6 +8,7 @@ import com.enokdev.spring_boot_starter_auth.controllers.RegistrationController;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.exeption.GlobalExceptionHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
+import com.enokdev.spring_boot_starter_auth.oauth2.CustomOidcUserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
@@ -33,8 +34,6 @@ import org.springframework.core.type.AnnotationMetadata;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.time.Clock;
 
@@ -152,24 +151,18 @@ public class AuthAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(name = "authStarterCorsConfigurer")
-    public WebMvcConfigurer authStarterCorsConfigurer() {
-        return new WebMvcConfigurer() {
-            @Override
-            public void addCorsMappings(CorsRegistry registry) {
-                registry.addMapping("/**")
-                        .allowedOrigins("*")
-                        .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                        .allowedHeaders("*")
-                        .maxAge(3600);
-            }
-        };
-    }
-
-    @Bean
     @ConditionalOnMissingBean(CustomOAuth2UserService.class)
     public CustomOAuth2UserService customOAuth2UserService(UserRepository userRepository, IAuthService authService) {
         return new CustomOAuth2UserService(userRepository, authService);
+    }
+
+    /**
+     * Connexions OpenID Connect (Google avec le scope {@code openid}) : mêmes règles que {@link CustomOAuth2UserService}.
+     */
+    @Bean
+    @ConditionalOnMissingBean(CustomOidcUserService.class)
+    public CustomOidcUserService customOidcUserService(UserRepository userRepository, IAuthService authService) {
+        return new CustomOidcUserService(userRepository, authService);
     }
 
     @Bean
