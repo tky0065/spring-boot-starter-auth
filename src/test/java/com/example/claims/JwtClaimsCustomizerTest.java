@@ -54,6 +54,7 @@ class JwtClaimsCustomizerTest {
     @BeforeEach
     void createUser() {
         jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM login_history");
         userRepository.deleteAll();
         AuthUser user = new AuthUser();
         user.setUsername("alice");

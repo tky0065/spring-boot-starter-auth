@@ -11,18 +11,18 @@ import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
-import com.enokdev.spring_boot_starter_auth.exeption.AccountLockedException;
 import com.enokdev.spring_boot_starter_auth.exeption.EmailAlreadyExistsException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.TokenExpiredException;
-import com.enokdev.spring_boot_starter_auth.exeption.UserNotActiveException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -43,6 +43,9 @@ public class AuthService implements IAuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 3;
     private static final long LOCK_TIME_DURATION = 24; // en heures
+    private static final String FAILURE_BAD_CREDENTIALS = "BAD_CREDENTIALS";
+    private static final String FAILURE_ACCOUNT_DISABLED = "ACCOUNT_DISABLED";
+    private static final String FAILURE_ACCOUNT_LOCKED = "ACCOUNT_LOCKED";
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
@@ -72,73 +75,58 @@ public class AuthService implements IAuthService {
 
 
 
+    /**
+     * Le mot de passe est vérifié avant l'état du compte : un compte inactif ou verrouillé n'est signalé
+     * ({@link DisabledException} / {@link LockedException}, 403) qu'avec le bon mot de passe. Sinon, comme pour un
+     * utilisateur inconnu, {@link BadCredentialsException} (401) : la réponse ne révèle ni l'existence ni l'état
+     * du compte. Toute autre erreur est propagée (500 générique côté contrôleur).
+     */
     @Override
     public AuthResponse login(LoginRequest request) {
-        try {
-            // Vérifier si l'utilisateur existe
-            AuthUser user = userRepository.findByUsername(request.getUsername())
-                    .orElseThrow(() -> new UserNotFoundException("User not found"));
+        AuthUser user = userRepository.findByUsername(request.getUsername()).orElse(null);
 
-            // Vérifier si le compte est activé
-            if (!user.isEnabled()) {
-                log.warn("Login attempt for inactive account: {}", request.getUsername());
-               return AuthResponse.builder()
-                       .message("Your account is inactive")
-                       .build();
-            }
-
-            // Vérifier si le compte est verrouillé
-            if (!user.isAccountNonLocked()) {
-                // Vérifier si la période de verrouillage est terminée
-                unlockWhenTimeExpired(user);
-
-                if (!user.isAccountNonLocked()) {
-                    log.warn("Login attempt for locked account: {}", request.getUsername());
-                    return AuthResponse.builder()
-                            .message("Account is locked")
-                            .build();
-                }
-            }
-
-            try {
-                // Tentative d'authentification
-                Authentication authentication = authenticationManager.authenticate(
-                        new UsernamePasswordAuthenticationToken(
-                                request.getUsername(),
-                                request.getPassword()
-                        )
-                );
-
-                // Émettre l'access token d'abord : si un JwtClaimsCustomizer échoue, rien n'est enregistré
-                // (ni succès de connexion, ni lignée ouverte, ni contexte de sécurité).
-                String accessToken = jwtService.generateToken(user);
-
-                // Authentification réussie
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-
-                // Enregistrer la tentative de connexion réussie
-                recordLoginAttempt(user.getEmail(), true);
-
-                // Ouvrir une lignée : access token + refresh token
-                return tokenPair(user, accessToken, refreshTokenService.open(user));
-
-            } catch (AuthenticationException e) {
-
-                recordLoginAttempt(user.getEmail(), false);
-                return AuthResponse.builder()
-                        .message("Invalid credentials")
-                        .build();
-            }
-
-        } catch (UserNotFoundException | UserNotActiveException |
-                AccountLockedException | BadCredentialsException | AccessTokenIssuanceException e) {
-            throw e;
-        } catch (Exception e) {
-
-            return AuthResponse.builder()
-                    .message("Error during login process " + e.getMessage())
-                    .build();
+        // Un verrouillage échu est levé avant la tentative, pour que ce mot de passe compte normalement.
+        if (user != null && !user.isAccountNonLocked()) {
+            unlockWhenTimeExpired(user);
         }
+
+        Authentication authentication;
+        try {
+            // Aussi pour un utilisateur inconnu : le DaoAuthenticationProvider le masque en
+            // BadCredentialsException et égalise le temps de réponse.
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+        } catch (AuthenticationException e) {
+            if (user != null) {
+                recordFailedLogin(user, FAILURE_BAD_CREDENTIALS);
+            }
+            throw new BadCredentialsException("Invalid username or password");
+        }
+
+        if (user == null) {
+            // Authentifié par un provider de l'hôte sans utilisateur du starter : rien à émettre.
+            throw new BadCredentialsException("Invalid username or password");
+        }
+        if (!user.isEnabled()) {
+            log.warn("Login attempt for inactive account: {}", request.getUsername());
+            recordFailedLogin(user, FAILURE_ACCOUNT_DISABLED);
+            throw new DisabledException("Account is not activated");
+        }
+        if (!user.isAccountNonLocked()) {
+            log.warn("Login attempt for locked account: {}", request.getUsername());
+            recordFailedLogin(user, FAILURE_ACCOUNT_LOCKED);
+            throw new LockedException("Account is locked");
+        }
+
+        // Émettre l'access token d'abord : si un JwtClaimsCustomizer échoue, rien n'est enregistré
+        // (ni succès de connexion, ni lignée ouverte, ni contexte de sécurité).
+        String accessToken = jwtService.generateToken(user);
+
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        recordLoginAttempt(user.getEmail(), true);
+
+        // Ouvrir une lignée : access token + refresh token
+        return tokenPair(user, accessToken, refreshTokenService.open(user));
     }
 
     /**
@@ -345,28 +333,44 @@ public class AuthService implements IAuthService {
         return user;
     }
     @Override
-
     public void recordLoginAttempt(String email, boolean success) {
         AuthUser user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
+        if (success) {
+            saveHistory(user, true, null);
+            user.setFailedAttempts(0);
+            userRepository.save(user);
+        } else {
+            recordFailedLogin(user, FAILURE_BAD_CREDENTIALS);
+        }
+    }
 
+    /**
+     * Enregistre un échec dans l'historique. Seul un mauvais mot de passe sur un compte actif et non verrouillé
+     * compte pour le verrouillage : un compte déjà verrouillé ne voit ni son verrouillage prolongé ni l'e-mail
+     * renvoyé.
+     */
+    private void recordFailedLogin(AuthUser user, String reason) {
+        saveHistory(user, false, reason);
+        if (!FAILURE_BAD_CREDENTIALS.equals(reason) || !user.isEnabled() || !user.isAccountNonLocked()) {
+            return;
+        }
+        if (user.getFailedAttempts() + 1 >= MAX_FAILED_ATTEMPTS) {
+            lockUser(user);
+        } else {
+            user.setFailedAttempts(user.getFailedAttempts() + 1);
+            userRepository.save(user);
+        }
+    }
+
+    private void saveHistory(AuthUser user, boolean success, String failureReason) {
         LoginHistory loginHistory = new LoginHistory();
         loginHistory.setUser(user);
         loginHistory.setTimestamp(LocalDateTime.now());
         loginHistory.setSuccess(success);
+        loginHistory.setFailureReason(failureReason);
         loginHistory.setIpAddress(ipUtils.getCurrentIpAddress());
-
-        if (!success) {
-            if (user.getFailedAttempts() + 1 >= MAX_FAILED_ATTEMPTS) {
-                lockUser(user);
-            } else {
-                user.setFailedAttempts(user.getFailedAttempts() + 1);
-            }
-        } else {
-            user.setFailedAttempts(0);
-        }
-
-        userRepository.save(user);
+        loginHistoryRepository.save(loginHistory);
     }
 
     @Override
@@ -388,7 +392,12 @@ public class AuthService implements IAuthService {
         user.setLockTime(LocalDateTime.now());
         userRepository.save(user);
 
-        emailService.sendAccountLockedEmail(user.getEmail());
+        // Le verrouillage est acquis ; un échec d'envoi de la notification ne change pas la réponse du login.
+        try {
+            emailService.sendAccountLockedEmail(user.getEmail());
+        } catch (RuntimeException e) {
+            log.error("Failed to send account locked email to: {}", user.getEmail(), e);
+        }
     }
     @Override
     public void unlockWhenTimeExpired(AuthUser user) {

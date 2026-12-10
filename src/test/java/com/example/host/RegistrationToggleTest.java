@@ -110,11 +110,12 @@ class RegistrationToggleTest {
 
         @Test
         void otherPublicEndpointsStayReachable() throws Exception {
-            int status = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            // Mauvais identifiants : le 401 vient du contrôleur de login (#13), pas de la chaîne de sécurité.
+            String body = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                             .content("{\"username\":\"nobody\",\"password\":\"Whatever1\"}"))
-                    .andReturn().getResponse().getStatus();
+                    .andReturn().getResponse().getContentAsString();
 
-            assertThat(status).isNotIn(401, 403, 404);
+            assertThat(body).contains("Invalid username or password");
         }
     }
 }

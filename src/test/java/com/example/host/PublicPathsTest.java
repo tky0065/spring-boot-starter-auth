@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PublicPathsTest {
@@ -27,8 +28,11 @@ class PublicPathsTest {
 
         @Test
         void authenticationFlowEndpointsAreReachableWithoutToken() throws Exception {
-            assertNotUnauthorized(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"username\":\"nobody\",\"password\":\"Whatever1\"}"));
+            // Mauvais identifiants : le 401 vient du contrôleur de login (#13), pas de la chaîne de sécurité.
+            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"username\":\"nobody\",\"password\":\"Whatever1\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("Invalid username or password"));
             assertNotUnauthorized(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("{}"));
             assertNotUnauthorized(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{}"));
             assertNotUnauthorized(get("/api/auth/confirm-email").param("token", "unknown"));
