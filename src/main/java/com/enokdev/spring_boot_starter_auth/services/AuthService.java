@@ -50,9 +50,13 @@ public class AuthService implements IAuthService {
 
 
     private  final IPUtils ipUtils;
+    private final RefreshTokenService refreshTokenService;
+
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, IEmailService emailService, IPUtils ipUtils
+                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, IEmailService emailService, IPUtils ipUtils,
+                       RefreshTokenService refreshTokenService
     ) {
+        this.refreshTokenService = refreshTokenService;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -108,18 +112,8 @@ public class AuthService implements IAuthService {
                 // Enregistrer la tentative de connexion réussie
                 recordLoginAttempt(user.getEmail(), true);
 
-                // Générer le token JWT
-                String token = jwtService.generateToken(user);
-
-              //  log.info("Successful login for user: {}", request.getUsername());
-
-                return AuthResponse.builder()
-                        .token(token)
-                        .type("Bearer")
-                        .id(user.getId())
-                        .username(user.getUsername())
-                        .roles(user.getRoles())
-                        .build();
+                // Ouvrir une lignée : access token + refresh token
+                return tokenPair(user, refreshTokenService.open(user));
 
             } catch (AuthenticationException e) {
 
@@ -138,6 +132,25 @@ public class AuthService implements IAuthService {
                     .message("Error during login process " + e.getMessage())
                     .build();
         }
+    }
+
+    @Override
+    public AuthResponse refresh(String refreshToken) {
+        RefreshTokenService.IssuedRefreshToken issued = refreshTokenService.rotate(refreshToken);
+        return tokenPair(issued.user(), issued);
+    }
+
+    private AuthResponse tokenPair(AuthUser user, RefreshTokenService.IssuedRefreshToken refreshToken) {
+        return AuthResponse.builder()
+                .token(jwtService.generateToken(user))
+                .refreshToken(refreshToken.value())
+                .expiresIn(jwtService.getAccessTokenTtl().toSeconds())
+                .refreshExpiresIn(refreshTokenService.getRefreshTokenTtl().toSeconds())
+                .type("Bearer")
+                .id(user.getId())
+                .username(user.getUsername())
+                .roles(user.getRoles())
+                .build();
     }
 
     @Override

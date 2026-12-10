@@ -10,11 +10,13 @@ import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
+import com.enokdev.spring_boot_starter_auth.repositories.RefreshTokenRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import com.enokdev.spring_boot_starter_auth.services.AuthService;
 import com.enokdev.spring_boot_starter_auth.services.CustomUserDetailsService;
 import com.enokdev.spring_boot_starter_auth.services.EmailService;
 import com.enokdev.spring_boot_starter_auth.services.JwtService;
+import com.enokdev.spring_boot_starter_auth.services.RefreshTokenService;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
@@ -31,6 +33,8 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.time.Clock;
 
 /**
  * Point d'entrée unique du starter, déclaré dans
@@ -67,6 +71,14 @@ public class AuthAutoConfiguration {
     @ConditionalOnMissingBean(JwtService.class)
     public JwtService jwtService(AuthProperties authProperties) {
         return new JwtService(authProperties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RefreshTokenService.class)
+    public RefreshTokenService refreshTokenService(RefreshTokenRepository refreshTokenRepository,
+                                                   AuthProperties authProperties) {
+        return new RefreshTokenService(refreshTokenRepository, authProperties.getJwt().getRefreshTokenTtl(),
+                Clock.systemUTC());
     }
 
     @Bean
@@ -110,9 +122,9 @@ public class AuthAutoConfiguration {
     public AuthService authService(UserRepository userRepository, PasswordEncoder passwordEncoder,
                                    JwtService jwtService, AuthenticationManager authenticationManager,
                                    LoginHistoryRepository loginHistoryRepository, IEmailService emailService,
-                                   IPUtils ipUtils) {
+                                   IPUtils ipUtils, RefreshTokenService refreshTokenService) {
         return new AuthService(userRepository, passwordEncoder, jwtService, authenticationManager,
-                loginHistoryRepository, emailService, ipUtils);
+                loginHistoryRepository, emailService, ipUtils, refreshTokenService);
     }
 
     @Bean

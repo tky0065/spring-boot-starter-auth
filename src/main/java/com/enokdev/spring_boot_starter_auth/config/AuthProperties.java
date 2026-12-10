@@ -3,6 +3,7 @@ package com.enokdev.spring_boot_starter_auth.config;
 
 import lombok.Data;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -72,10 +73,15 @@ public class AuthProperties {
         private String secret;
 
         /**
-         * Durée de validité du token JWT en millisecondes.
-         * Par défaut : 10 minutes (600000 ms), la durée effective de la 1.x.
+         * Durée de validité de l'access token (JWT). Par défaut : 15 minutes.
          */
-        private long expiration = 600000;
+        private Duration accessTokenTtl = Duration.ofMinutes(15);
+
+        /**
+         * Durée de validité d'un refresh token, comptée depuis son émission (login ou rotation).
+         * Par défaut : 7 jours.
+         */
+        private Duration refreshTokenTtl = Duration.ofDays(7);
     }
 
     /**

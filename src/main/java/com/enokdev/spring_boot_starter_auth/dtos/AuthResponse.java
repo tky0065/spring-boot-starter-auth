@@ -15,7 +15,14 @@ import java.util.Set;
 public class AuthResponse {
 
     private Long id;
+    /** Access token (JWT). */
     private String token;
+    /** Refresh token opaque, à présenter à {@code POST /api/auth/refresh}. */
+    private String refreshToken;
+    /** Durée de validité de l'access token, en secondes. */
+    private Long expiresIn;
+    /** Durée de validité du refresh token, en secondes. */
+    private Long refreshExpiresIn;
     private String type = "Bearer";
     private String email;
     private String firstName;

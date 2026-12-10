@@ -4,12 +4,14 @@ import com.enokdev.spring_boot_starter_auth.dtos.AuthResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.ErrorResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginHistoryResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
+import com.enokdev.spring_boot_starter_auth.dtos.RefreshRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthUserDTO;
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
 import com.enokdev.spring_boot_starter_auth.dtos.UserResponse;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -66,6 +68,19 @@ public class AuthController {
 
 
 
+
+    @PostMapping("/refresh")
+    @Operation(summary = "Rotation du refresh token : nouvelle paire access token + refresh token")
+    public ResponseEntity<?> refresh(@Valid @RequestBody RefreshRequest refreshRequest) {
+        try {
+            return ResponseEntity.ok(authService.refresh(refreshRequest.getRefreshToken()));
+        } catch (InvalidRefreshTokenException e) {
+            log.debug("Refresh rejected: {}", e.getMessage());
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body(new ErrorResponse("Invalid or expired refresh token"));
+        }
+    }
 
     @GetMapping("/current-user")
     public ResponseEntity<?> getCurrentUser() {
