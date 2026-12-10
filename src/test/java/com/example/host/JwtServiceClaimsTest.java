@@ -3,6 +3,7 @@ package com.example.host;
 import com.enokdev.spring_boot_starter_auth.api.JwtClaimsCustomizer;
 import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import com.enokdev.spring_boot_starter_auth.services.JwtService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -60,7 +61,7 @@ class JwtServiceClaimsTest {
         JwtService jwtService = new JwtService(properties(), List.of(offender));
 
         assertThatThrownBy(() -> jwtService.generateToken(alice()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(AccessTokenIssuanceException.class)
                 .hasMessageContaining("JwtClaimsCustomizer")
                 .hasMessageContaining("'" + reserved + "'")
                 .hasMessageContaining("reserved");
@@ -85,6 +86,41 @@ class JwtServiceClaimsTest {
         assertThatThrownBy(() -> jwtService.generateToken(alice()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("'roles'");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reputtingAReservedClaimWithTheSameValueIsAllowed() {
+        JwtClaimsCustomizer sameValues = (user, claims) -> {
+            claims.put("sub", user.getUsername());
+            claims.put("roles", new java.util.HashSet<>((java.util.Collection<String>) claims.get("roles")));
+            claims.put("iat", new Date(((Date) claims.get("iat")).getTime()));
+        };
+
+        Claims claims = decode(new JwtService(properties(), List.of(sameValues)).generateToken(alice()));
+
+        assertThat(claims.getSubject()).isEqualTo("alice");
+    }
+
+    @Test
+    void failingCustomizerIsReportedAsAnIssuanceFailure() {
+        JwtClaimsCustomizer failing = (user, claims) -> {
+            throw new IllegalArgumentException("boom");
+        };
+        JwtService jwtService = new JwtService(properties(), List.of(failing));
+
+        assertThatThrownBy(() -> jwtService.generateToken(alice()))
+                .isInstanceOf(AccessTokenIssuanceException.class)
+                .hasRootCauseMessage("boom");
+    }
+
+    @Test
+    void nonSerializableClaimIsReportedAsAnIssuanceFailure() {
+        JwtClaimsCustomizer unserializable = (user, claims) -> claims.put("thread", Thread.currentThread());
+        JwtService jwtService = new JwtService(properties(), List.of(unserializable));
+
+        assertThatThrownBy(() -> jwtService.generateToken(alice()))
+                .isInstanceOf(AccessTokenIssuanceException.class);
     }
 
     @Test

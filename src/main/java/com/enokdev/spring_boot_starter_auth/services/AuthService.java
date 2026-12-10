@@ -10,8 +10,10 @@ import com.enokdev.spring_boot_starter_auth.dtos.AuthUserDTO;
 import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import com.enokdev.spring_boot_starter_auth.exeption.AccountLockedException;
 import com.enokdev.spring_boot_starter_auth.exeption.EmailAlreadyExistsException;
+import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.TokenExpiredException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotActiveException;
@@ -26,6 +28,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -106,6 +109,10 @@ public class AuthService implements IAuthService {
                         )
                 );
 
+                // Émettre l'access token d'abord : si un JwtClaimsCustomizer échoue, rien n'est enregistré
+                // (ni succès de connexion, ni lignée ouverte, ni contexte de sécurité).
+                String accessToken = jwtService.generateToken(user);
+
                 // Authentification réussie
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 
@@ -113,7 +120,7 @@ public class AuthService implements IAuthService {
                 recordLoginAttempt(user.getEmail(), true);
 
                 // Ouvrir une lignée : access token + refresh token
-                return tokenPair(user, refreshTokenService.open(user));
+                return tokenPair(user, accessToken, refreshTokenService.open(user));
 
             } catch (AuthenticationException e) {
 
@@ -124,7 +131,7 @@ public class AuthService implements IAuthService {
             }
 
         } catch (UserNotFoundException | UserNotActiveException |
-                AccountLockedException | BadCredentialsException e) {
+                AccountLockedException | BadCredentialsException | AccessTokenIssuanceException e) {
             throw e;
         } catch (Exception e) {
 
@@ -134,15 +141,23 @@ public class AuthService implements IAuthService {
         }
     }
 
+    /**
+     * Rotation et émission de l'access token dans une seule transaction : si l'émission échoue
+     * ({@link AccessTokenIssuanceException}), la rotation est annulée et le refresh token présenté reste valide.
+     * Les rejets ({@link InvalidRefreshTokenException}) ne l'annulent pas : une révocation pour réutilisation
+     * reste acquise (ADR-0001).
+     */
     @Override
+    @Transactional(noRollbackFor = InvalidRefreshTokenException.class)
     public AuthResponse refresh(String refreshToken) {
         RefreshTokenService.IssuedRefreshToken issued = refreshTokenService.rotate(refreshToken);
-        return tokenPair(issued.user(), issued);
+        return tokenPair(issued.user(), jwtService.generateToken(issued.user()), issued);
     }
 
-    private AuthResponse tokenPair(AuthUser user, RefreshTokenService.IssuedRefreshToken refreshToken) {
+    private AuthResponse tokenPair(AuthUser user, String accessToken,
+                                   RefreshTokenService.IssuedRefreshToken refreshToken) {
         return AuthResponse.builder()
-                .token(jwtService.generateToken(user))
+                .token(accessToken)
                 .refreshToken(refreshToken.value())
                 .expiresIn(jwtService.getAccessTokenTtl().toSeconds())
                 .refreshExpiresIn(refreshTokenService.getRefreshTokenTtl().toSeconds())

@@ -1,5 +1,6 @@
 package com.example.claims;
 
+import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.api.JwtClaimsCustomizer;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -28,6 +29,16 @@ public class ClaimsApplication {
             claims.put("tenant", "acme-" + user.getUsername());
             trail(claims).add("first");
         };
+    }
+
+    /**
+     * Customizer qui dépend d'un service du starter lui-même construit sur {@code JwtService} : ne doit pas
+     * créer de dépendance circulaire.
+     */
+    @Bean
+    @Order(3)
+    JwtClaimsCustomizer serviceAwareCustomizer(IAuthService authService) {
+        return (user, claims) -> claims.put("serviceAware", authService != null);
     }
 
     @SuppressWarnings("unchecked")

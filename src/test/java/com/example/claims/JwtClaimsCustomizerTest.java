@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -92,6 +93,17 @@ class JwtClaimsCustomizerTest {
         Claims claims = decode(JsonPath.read(login(), "$.token"));
 
         assertThat(claims.get("trail", List.class)).containsExactly("first", "second");
+    }
+
+    @Test
+    void customizedAccessTokenStillAuthenticates() throws Exception {
+        String accessToken = JsonPath.read(login(), "$.token");
+
+        assertThat(decode(accessToken).get("serviceAware", Boolean.class)).isTrue();
+        mockMvc.perform(get("/api/auth/current-user").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/auth/current-user"))
+                .andExpect(status().isUnauthorized());
     }
 
     private String login() throws Exception {

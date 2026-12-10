@@ -73,7 +73,7 @@ public class AuthAutoConfiguration {
     @ConditionalOnMissingBean(JwtService.class)
     public JwtService jwtService(AuthProperties authProperties,
                                  ObjectProvider<JwtClaimsCustomizer> claimsCustomizers) {
-        return new JwtService(authProperties, claimsCustomizers.orderedStream().toList());
+        return new JwtService(authProperties, claimsCustomizers);
     }
 
     @Bean

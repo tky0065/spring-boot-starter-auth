@@ -2,11 +2,13 @@ package com.enokdev.spring_boot_starter_auth.services;
 
 import com.enokdev.spring_boot_starter_auth.api.JwtClaimsCustomizer;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
 import com.enokdev.spring_boot_starter_auth.config.JwtSecret;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import javax.crypto.SecretKey;
@@ -19,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 public class JwtService {
 
@@ -31,7 +34,7 @@ public class JwtService {
 
     private final SecretKey signingKey;
     private final Duration accessTokenTtl;
-    private final List<JwtClaimsCustomizer> claimsCustomizers;
+    private final Supplier<List<JwtClaimsCustomizer>> claimsCustomizers;
 
     public JwtService(AuthProperties authProperties) {
         this(authProperties, List.of());
@@ -41,15 +44,32 @@ public class JwtService {
      * @param claimsCustomizers customizers appliqués à chaque émission, dans l'ordre de la liste
      */
     public JwtService(AuthProperties authProperties, List<JwtClaimsCustomizer> claimsCustomizers) {
+        this(authProperties, constant(List.copyOf(claimsCustomizers)));
+    }
+
+    /**
+     * Les customizers sont résolus à chaque émission (dans l'ordre {@code @Order}), pas à la construction : un
+     * customizer peut ainsi dépendre de beans qui dépendent eux-mêmes de {@code JwtService}.
+     */
+    public JwtService(AuthProperties authProperties, ObjectProvider<JwtClaimsCustomizer> claimsCustomizers) {
+        this(authProperties, () -> claimsCustomizers.orderedStream().toList());
+    }
+
+    private JwtService(AuthProperties authProperties, Supplier<List<JwtClaimsCustomizer>> claimsCustomizers) {
         this.signingKey = Keys.hmacShaKeyFor(JwtSecret.requireValid(authProperties.getJwt().getSecret()));
         this.accessTokenTtl = authProperties.getJwt().getAccessTokenTtl();
-        this.claimsCustomizers = List.copyOf(claimsCustomizers);
+        this.claimsCustomizers = claimsCustomizers;
+    }
+
+    private static Supplier<List<JwtClaimsCustomizer>> constant(List<JwtClaimsCustomizer> customizers) {
+        return () -> customizers;
     }
 
     /**
      * Émet un access token. Point de passage unique de toutes les émissions (login, refresh, OAuth2).
      *
-     * @throws IllegalStateException si un {@link JwtClaimsCustomizer} modifie ou retire un claim réservé
+     * @throws AccessTokenIssuanceException si un {@link JwtClaimsCustomizer} lève une exception, modifie ou retire
+     *                                      un claim réservé, ou si les claims ne sont pas sérialisables
      */
     public String generateToken(AuthUser user) {
         long now = System.currentTimeMillis();
@@ -60,19 +80,30 @@ public class JwtService {
         claims.put("exp", new Date(now + accessTokenTtl.toMillis()));
         claims.put("roles", new LinkedHashSet<>(user.getRoles()));
 
-        if (!claimsCustomizers.isEmpty()) {
+        List<JwtClaimsCustomizer> customizers = claimsCustomizers.get();
+        if (!customizers.isEmpty()) {
             Map<String, Object> reserved = snapshotReserved(claims);
-            for (JwtClaimsCustomizer customizer : claimsCustomizers) {
-                customizer.customize(user, claims);
+            for (JwtClaimsCustomizer customizer : customizers) {
+                try {
+                    customizer.customize(user, claims);
+                } catch (RuntimeException e) {
+                    throw new AccessTokenIssuanceException("JwtClaimsCustomizer " + customizer.getClass().getName()
+                            + " failed: " + e.getMessage(), e);
+                }
                 checkReservedUntouched(customizer, reserved, claims);
             }
         }
 
-        return Jwts
-                .builder()
-                .claims(claims)
-                .signWith(signingKey)
-                .compact();
+        try {
+            return Jwts
+                    .builder()
+                    .claims(claims)
+                    .signWith(signingKey)
+                    .compact();
+        } catch (RuntimeException e) {
+            throw new AccessTokenIssuanceException("Unable to build the access token (are all claims "
+                    + "JSON-serializable?): " + e.getMessage(), e);
+        }
     }
 
     private static Map<String, Object> snapshotReserved(Map<String, Object> claims) {
@@ -94,7 +125,7 @@ public class JwtService {
         for (Map.Entry<String, Object> entry : reserved.entrySet()) {
             String name = entry.getKey();
             if (!claims.containsKey(name) || !Objects.equals(entry.getValue(), claims.get(name))) {
-                throw new IllegalStateException("JwtClaimsCustomizer " + customizer.getClass().getName()
+                throw new AccessTokenIssuanceException("JwtClaimsCustomizer " + customizer.getClass().getName()
                         + " must not override or remove the reserved claim '" + name + "' (reserved claims: "
                         + String.join(", ", RESERVED_CLAIMS) + ")");
             }
