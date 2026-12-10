@@ -170,8 +170,9 @@ public class AuthAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(OAuth2AuthenticationSuccessHandler.class)
     public OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler(JwtService jwtService,
+                                                                                 RefreshTokenService refreshTokenService,
                                                                                  OAuth2Properties oAuth2Properties) {
-        return new OAuth2AuthenticationSuccessHandler(jwtService, oAuth2Properties);
+        return new OAuth2AuthenticationSuccessHandler(jwtService, refreshTokenService, oAuth2Properties);
     }
 
     @Bean

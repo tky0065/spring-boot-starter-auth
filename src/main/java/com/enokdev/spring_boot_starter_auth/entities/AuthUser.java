@@ -93,7 +93,10 @@ public class AuthUser {
         this.enabled = true;
         this.emailVerified = false;
         this.failedAttempts = 0;
-        this.provider = AuthProvider.LOCAL;
+        // Un compte créé par OAuth2 garde son fournisseur ; sinon il passerait pour un compte local.
+        if (this.provider == null) {
+            this.provider = AuthProvider.LOCAL;
+        }
         this.providerId = providerId != null ? providerId : "";
 
         if (this.createdAt == null) {

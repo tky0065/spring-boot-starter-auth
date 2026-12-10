@@ -48,7 +48,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
         if (userOptional.isPresent()) {
             user = userOptional.get();
-            if (!user.getProvider().equals(AuthProvider.valueOf(userRequest.getClientRegistration().getRegistrationId().toUpperCase()))) {
+            if (user.getProvider() != AuthProvider.valueOf(userRequest.getClientRegistration().getRegistrationId().toUpperCase())) {
                 throw new EmailAlreadyExistsException("Vous êtes déjà inscrit avec " + user.getProvider() +
                         ". Veuillez utiliser votre compte " + user.getProvider() + " pour vous connecter.");
             }
@@ -65,6 +65,8 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
         user.setProvider(AuthProvider.valueOf(userRequest.getClientRegistration().getRegistrationId().toUpperCase()));
         user.setProviderId(oAuth2UserInfo.getId());
+        // Sujet des access tokens et clé du filtre JWT : l'e-mail, unique, sert d'identifiant.
+        user.setUsername(oAuth2UserInfo.getEmail());
         user.setName(oAuth2UserInfo.getName());
         user.setEmail(oAuth2UserInfo.getEmail());
         user.setImageUrl(oAuth2UserInfo.getImageUrl());
@@ -76,6 +78,10 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     }
 
     private AuthUser updateExistingUser(AuthUser user, OAuth2UserInfo oAuth2UserInfo) {
+        if (!StringUtils.hasText(user.getUsername())) {
+            // Comptes OAuth2 créés en 1.x sans identifiant : leurs access tokens n'auraient pas de sujet.
+            user.setUsername(user.getEmail());
+        }
         user.setName(oAuth2UserInfo.getName());
         user.setImageUrl(oAuth2UserInfo.getImageUrl());
         return userRepository.save(user);

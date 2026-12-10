@@ -18,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -66,7 +67,8 @@ public class SecurityConfig {
                                            JwtAuthFilter jwtAuthFilter,
                                            ObjectProvider<CustomOAuth2UserService> customOAuth2UserService,
                                            ObjectProvider<OAuth2AuthenticationSuccessHandler> successHandler,
-                                           ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler)
+                                           ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler,
+                                           ObjectProvider<ClientRegistrationRepository> clientRegistrations)
             throws Exception {
         String[] publicPaths = publicPaths(authProperties).toArray(String[]::new);
         boolean registrationEnabled = authProperties.getRegistration().isEnabled();
@@ -92,6 +94,11 @@ public class SecurityConfig {
                 });
 
         if (oAuth2Properties.isEnabled()) {
+            if (clientRegistrations.getIfAvailable() == null) {
+                throw new IllegalStateException("spring-boot-starter-auth.oauth2.enabled=true requires at least one "
+                        + "OAuth2 provider: set spring.security.oauth2.client.registration.<provider>.client-id and "
+                        + ".client-secret (google, github), or declare a ClientRegistrationRepository bean");
+            }
             http.oauth2Login(oauth2 -> oauth2
                     .authorizationEndpoint(endpoint -> endpoint.baseUri("/oauth2/authorize"))
                     .redirectionEndpoint(endpoint -> endpoint.baseUri("/oauth2/callback/*"))
