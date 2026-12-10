@@ -36,13 +36,13 @@ import java.util.List;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    /** Endpoint d'inscription libre, public seulement si {@code registration.enabled} vaut {@code true}. */
+    public static final String REGISTER_PATH = "/api/auth/register";
+
     /**
      * Chemins publics par défaut : flux d'authentification, OAuth2, Swagger et page d'erreur.
      * {@code spring-boot-starter-auth.security.public-paths} y ajoute ceux de l'application hôte.
      */
-    /** Endpoint d'inscription libre, public seulement si {@code registration.enabled} vaut {@code true}. */
-    public static final String REGISTER_PATH = "/api/auth/register";
-
     public static final List<String> DEFAULT_PUBLIC_PATHS = List.of(
             "/api/auth/login",
             REGISTER_PATH,

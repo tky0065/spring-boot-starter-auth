@@ -41,6 +41,9 @@ public class AuthProperties {
         /**
          * Active l'inscription libre (défaut {@code true}, compatible 1.x). À {@code false}, l'endpoint
          * d'inscription n'existe plus, n'est plus public et répond 403.
+         * <p>
+         * N'affecte pas OAuth2 : si {@code oauth2.enabled} vaut {@code true}, une première connexion
+         * via un fournisseur OAuth2 crée toujours le compte.
          */
         private boolean enabled = true;
     }

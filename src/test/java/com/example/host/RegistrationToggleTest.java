@@ -2,6 +2,7 @@ package com.example.host;
 
 import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
 import com.enokdev.spring_boot_starter_auth.config.SecurityConfig;
+import com.enokdev.spring_boot_starter_auth.controllers.RegistrationController;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -52,6 +54,23 @@ class RegistrationToggleTest {
     }
 
     @Nested
+    @SpringBootTest(classes = HostApplication.class, properties = {
+            "spring-boot-starter-auth.registration.enabled=false",
+            "spring-boot-starter-auth.security.public-paths=/api/auth/register"})
+    @AutoConfigureMockMvc
+    class DisabledEvenIfListedAsPublicPath {
+
+        @Autowired
+        MockMvc mockMvc;
+
+        @Test
+        void registerStaysForbidden() throws Exception {
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_JSON))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Nested
     @SpringBootTest(classes = HostApplication.class,
             properties = "spring-boot-starter-auth.registration.enabled=false")
     @AutoConfigureMockMvc
@@ -77,6 +96,11 @@ class RegistrationToggleTest {
                     .andExpect(status().isForbidden());
 
             assertThat(userRepository.count()).isZero();
+        }
+
+        @Test
+        void registrationEndpointNoLongerExists(@Autowired ApplicationContext context) {
+            assertThat(context.getBeansOfType(RegistrationController.class)).isEmpty();
         }
 
         @Test
