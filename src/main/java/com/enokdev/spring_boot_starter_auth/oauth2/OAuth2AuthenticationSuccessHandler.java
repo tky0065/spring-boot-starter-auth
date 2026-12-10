@@ -124,14 +124,15 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     }
 
     /**
-     * L'utilisateur local est porté par le principal construit par {@link CustomOAuth2UserService}.
+     * L'utilisateur local est porté par le principal construit par {@link CustomOAuth2UserService} ou, en OpenID
+     * Connect, par {@link CustomOidcUserService} ({@link OidcUserPrincipal}, sous-type d'{@link OAuth2UserPrincipal}).
      */
     protected AuthUser resolveUser(Authentication authentication) {
         if (authentication.getPrincipal() instanceof OAuth2UserPrincipal principal) {
             return principal.getUser();
         }
         throw new IllegalStateException("OAuth2 principal must be an OAuth2UserPrincipal (built by "
-                + "CustomOAuth2UserService), got " + (authentication.getPrincipal() == null ? "null"
+                + "CustomOAuth2UserService or CustomOidcUserService), got " + (authentication.getPrincipal() == null ? "null"
                 : authentication.getPrincipal().getClass().getName()));
     }
 

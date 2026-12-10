@@ -1,6 +1,7 @@
 package com.enokdev.spring_boot_starter_auth.config;
 
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
+import com.enokdev.spring_boot_starter_auth.oauth2.CustomOidcUserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.ObjectProvider;
@@ -66,6 +67,7 @@ public class SecurityConfig {
                                            OAuth2Properties oAuth2Properties,
                                            JwtAuthFilter jwtAuthFilter,
                                            ObjectProvider<CustomOAuth2UserService> customOAuth2UserService,
+                                           ObjectProvider<CustomOidcUserService> customOidcUserService,
                                            ObjectProvider<OAuth2AuthenticationSuccessHandler> successHandler,
                                            ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler,
                                            ObjectProvider<ClientRegistrationRepository> clientRegistrations)
@@ -102,7 +104,9 @@ public class SecurityConfig {
             http.oauth2Login(oauth2 -> oauth2
                     .authorizationEndpoint(endpoint -> endpoint.baseUri("/oauth2/authorize"))
                     .redirectionEndpoint(endpoint -> endpoint.baseUri("/oauth2/callback/*"))
-                    .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService.getObject()))
+                    .userInfoEndpoint(userInfo -> userInfo
+                            .userService(customOAuth2UserService.getObject())
+                            .oidcUserService(customOidcUserService.getObject()))
                     .successHandler(successHandler.getObject())
                     .failureHandler(failureHandler.getObject()));
         }
