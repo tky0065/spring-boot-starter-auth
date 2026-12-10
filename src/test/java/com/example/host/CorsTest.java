@@ -73,7 +73,7 @@ class CorsTest {
 
         @Test
         void configuredOriginIsAllowedWithCredentialsOnStarterPaths() throws Exception {
-            for (String path : new String[]{STARTER_PATH, PROTECTED_STARTER_PATH}) {
+            for (String path : new String[]{STARTER_PATH, PROTECTED_STARTER_PATH, "/api/auth/1/login-history"}) {
                 MockHttpServletResponse response = preflight(mockMvc, path, ALLOWED);
                 assertThat(response.getStatus()).as(path).isEqualTo(200);
                 assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).as(path).isEqualTo(ALLOWED);
