@@ -35,6 +35,24 @@ public class AuthProperties {
     private final Registration registration = new Registration();
 
     /**
+     * Configuration des liens envoyés par e-mail
+     */
+    private final Email email = new Email();
+
+    /**
+     * Liens envoyés par e-mail.
+     */
+    @Data
+    public static class Email {
+        /**
+         * Page de l'application cliente vers laquelle pointe le lien de l'e-mail de réinitialisation du mot de passe ;
+         * le paramètre {@code token} y est ajouté (encodé). Cette page collecte le nouveau mot de passe et appelle
+         * {@code POST /api/auth/reset-password}. Absente ou vide : {@code {app.base-url}/reset-password}.
+         */
+        private String resetPasswordUrl;
+    }
+
+    /**
      * Inscription libre : création d'un compte par n'importe qui via {@code POST /api/auth/register}.
      */
     @Data

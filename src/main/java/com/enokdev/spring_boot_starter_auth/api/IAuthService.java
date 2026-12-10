@@ -31,6 +31,10 @@ public interface IAuthService {
 
     void  confirmEmail(String token);
 
+    /**
+     * Lance la réinitialisation du mot de passe. Ne doit pas révéler si un compte existe : aucune exception pour un
+     * e-mail inconnu ni pour un échec d'envoi. L'implémentation par défaut n'envoie l'e-mail qu'à un compte local actif.
+     */
     void initiatePasswordReset(String email);
 
     /**
