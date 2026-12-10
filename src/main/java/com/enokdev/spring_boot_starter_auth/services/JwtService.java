@@ -80,7 +80,12 @@ public class JwtService {
         claims.put("exp", new Date(now + accessTokenTtl.toMillis()));
         claims.put("roles", new LinkedHashSet<>(user.getRoles()));
 
-        List<JwtClaimsCustomizer> customizers = claimsCustomizers.get();
+        List<JwtClaimsCustomizer> customizers;
+        try {
+            customizers = claimsCustomizers.get();
+        } catch (RuntimeException e) {
+            throw new AccessTokenIssuanceException("Unable to resolve the JwtClaimsCustomizer beans", e);
+        }
         if (!customizers.isEmpty()) {
             Map<String, Object> reserved = snapshotReserved(claims);
             for (JwtClaimsCustomizer customizer : customizers) {
