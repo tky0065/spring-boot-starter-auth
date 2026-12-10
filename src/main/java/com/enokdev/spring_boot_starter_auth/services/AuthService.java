@@ -18,8 +18,6 @@ import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -28,7 +26,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.thymeleaf.TemplateEngine;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -52,21 +49,10 @@ public class AuthService implements IAuthService {
     private  final LoginHistoryRepository loginHistoryRepository;
     private final EmailService emailService;
 
-    private  final JavaMailSender mailSender;
-
-
-    private final TemplateEngine templateEngine;
-
 
     private  final IPUtils ipUtils;
-
-    @Value("${app.email.from}")
-    private String fromEmail;
-
-    @Value("${app.base-url}")
-    private String baseUrl;
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, EmailService emailService, JavaMailSender mailSender, TemplateEngine templateEngine, IPUtils ipUtils
+                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, EmailService emailService, IPUtils ipUtils
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -74,8 +60,6 @@ public class AuthService implements IAuthService {
         this.authenticationManager = authenticationManager;
         this.loginHistoryRepository = loginHistoryRepository;
         this.emailService = emailService;
-        this.mailSender = mailSender;
-        this.templateEngine = templateEngine;
         this.ipUtils = ipUtils;
     }
 

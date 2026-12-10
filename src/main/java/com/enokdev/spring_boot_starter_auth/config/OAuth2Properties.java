@@ -2,13 +2,11 @@ package com.enokdev.spring_boot_starter_auth.config;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 
 @Data
-@Component
 @ConfigurationProperties(prefix = "spring-boot-starter-auth.oauth2")
 public class OAuth2Properties {
     /**

@@ -4,6 +4,7 @@ import com.enokdev.spring_boot_starter_auth.api.IEmailService;
 import com.enokdev.spring_boot_starter_auth.exeption.EmailSendException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -20,19 +21,20 @@ import java.time.format.DateTimeFormatter;
 @Service
 @Slf4j
 public class EmailService implements IEmailService {
+    /** Optionnel : sans serveur SMTP configuré (spring.mail.host), les e-mails sont journalisés et ignorés. */
     @Autowired
-    private JavaMailSender mailSender;
+    private ObjectProvider<JavaMailSender> mailSender;
 
     @Autowired
     private TemplateEngine templateEngine;
 
-    @Value("${app.email.from}")
+    @Value("${app.email.from:no-reply@localhost}")
     private String fromEmail;
 
-    @Value("${app.base-url}")
+    @Value("${app.base-url:http://localhost:8080}")
     private String baseUrl;
 
-    @Value("${app.support.email}")
+    @Value("${app.support.email:support@localhost}")
     private String supportEmail;
 
     @Override
@@ -94,8 +96,13 @@ public class EmailService implements IEmailService {
     }
 
     private void sendHtmlEmail(String to, String subject, String htmlContent) {
+        JavaMailSender sender = mailSender.getIfUnique();
+        if (sender == null) {
+            log.warn("No JavaMailSender configured (spring.mail.host); email '{}' to {} not sent", subject, to);
+            return;
+        }
         try {
-            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
             helper.setFrom(fromEmail);
@@ -103,7 +110,7 @@ public class EmailService implements IEmailService {
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
 
-            mailSender.send(message);
+            sender.send(message);
             log.debug("Email sent successfully to: {}", to);
         } catch (Exception e) {
             log.error("Failed to send email to: {} - Error: {}", to, e.getMessage());
