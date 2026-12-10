@@ -21,7 +21,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
@@ -130,20 +129,37 @@ public class AuthController {
     }
 
     @PutMapping("/{userId}/profile")
-    @PreAuthorize("@userSecurity.hasUserId(#userId)")
-    public ResponseEntity<UserResponse> updateProfile(
+    public ResponseEntity<?> updateProfile(
             @PathVariable Long userId,
             @Valid @RequestBody UserProfileUpdateDto updateDto) {
+        if (!isCurrentUser(userId)) {
+            return forbidden();
+        }
         AuthUser updatedUser = authService.updateProfile(userId, updateDto);
         return ResponseEntity.ok(UserResponse.fromUser(updatedUser));
     }
 
     @GetMapping("/{userId}/login-history")
-    @PreAuthorize("@userSecurity.hasUserId(#userId)")
-    public ResponseEntity<List<LoginHistoryResponse>> getLoginHistory(@PathVariable Long userId) {
+    public ResponseEntity<?> getLoginHistory(@PathVariable Long userId) {
+        if (!isCurrentUser(userId)) {
+            return forbidden();
+        }
         List<LoginHistory> history = authService.getLoginHistory(userId);
         return ResponseEntity.ok(LoginHistoryResponse.fromLoginHistory(history));
     }
 
+    /**
+     * Un utilisateur n'agit que sur ses propres données : {@code userId} doit être
+     * l'identifiant de l'utilisateur authentifié (résolu depuis l'access token).
+     */
+    private boolean isCurrentUser(Long userId) {
+        return userId != null && userId.equals(authService.getCurrentUser().getId());
+    }
+
+    private static ResponseEntity<ErrorResponse> forbidden() {
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .body(new ErrorResponse("You can only access your own account"));
+    }
 
 }
