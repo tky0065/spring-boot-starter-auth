@@ -122,6 +122,51 @@ class MigrationDdlTest {
     }
 
     /**
+     * La requête de la note de migration donne {@code ROLE_USER} aux comptes OAuth2 qui avaient {@code USER}, sans
+     * doublon (paire unique), sans toucher leurs autres rôles ni les comptes locaux.
+     */
+    @Test
+    void postgresqlRoleNormalisationOnlyTouchesOAuth2Accounts() throws SQLException {
+        assertRoleNormalisation("PostgreSQL", hibernatePostgres);
+    }
+
+    @Test
+    void mysqlRoleNormalisationOnlyTouchesOAuth2Accounts() throws SQLException {
+        assertRoleNormalisation("MySQL", hibernateMysql);
+    }
+
+    private static void assertRoleNormalisation(String mode, String hibernateScript) throws SQLException {
+        try (Connection db = h2(mode)) {
+            execute(db, MarkdownBlocks.sqlStatements(hibernateScript));
+            execute(db, List.of(
+                    user(1, "GOOGLE"), user(2, "GITHUB"), user(3, "LOCAL"), user(4, "GOOGLE"), user(5, null),
+                    role(1, "USER"),
+                    role(2, "USER"), role(2, "ROLE_USER"),
+                    role(3, "USER"),
+                    role(4, "USER"), role(4, "ROLE_ADMIN"),
+                    role(5, "USER")));
+
+            String sql = MarkdownBlocks.block(MarkdownBlocks.MIGRATION, "sql:normalise-oauth2-roles");
+            execute(db, MarkdownBlocks.sqlStatements(sql));
+            execute(db, MarkdownBlocks.sqlStatements(sql));
+
+            assertThat(rows(db, "select auth_user_id, roles from auth_user_roles order by auth_user_id, roles"))
+                    .containsExactly("1 | ROLE_USER", "2 | ROLE_USER", "3 | USER", "4 | ROLE_ADMIN",
+                            "4 | ROLE_USER", "5 | USER");
+        }
+    }
+
+    private static String user(int id, String provider) {
+        return "insert into auth_users (id, account_non_locked, email_verified, enabled, failed_attempts, provider) "
+                + "values (" + id + ", true, true, true, 0, " + (provider == null ? "null" : "'" + provider + "'")
+                + ")";
+    }
+
+    private static String role(int userId, String role) {
+        return "insert into auth_user_roles (auth_user_id, roles) values (" + userId + ", '" + role + "')";
+    }
+
+    /**
      * Schéma tel que la 1.x le laissait : sans {@code refresh_tokens}, et clé étrangère de {@code login_history}
      * sans {@code ON DELETE CASCADE} (même nom, généré par Hibernate).
      */

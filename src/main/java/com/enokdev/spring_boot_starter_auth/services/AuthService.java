@@ -18,6 +18,7 @@ import com.enokdev.spring_boot_starter_auth.exeption.InvalidRefreshTokenExceptio
 import com.enokdev.spring_boot_starter_auth.exeption.InvalidTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.TokenExpiredException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
+import com.enokdev.spring_boot_starter_auth.exeption.UsernameAlreadyExistsException;
 import com.enokdev.spring_boot_starter_auth.repositories.LoginHistoryRepository;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +50,8 @@ public class AuthService implements IAuthService {
     private static final String FAILURE_ACCOUNT_DISABLED = "ACCOUNT_DISABLED";
     private static final String FAILURE_ACCOUNT_LOCKED = "ACCOUNT_LOCKED";
     private static final String FAILURE_EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED";
+    /** Rôle par défaut de tout nouveau compte, local ou OAuth2 ({@code hasRole("USER")}). */
+    private static final String DEFAULT_ROLE = "ROLE_USER";
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
@@ -254,65 +257,74 @@ public class AuthService implements IAuthService {
         refreshTokenService.revokeLineageOf(refreshToken, getCurrentUser().getId());
         SecurityContextHolder.clearContext();
     }
+    /**
+     * Une seule transaction : si l'émission de l'access token (un {@code JwtClaimsCustomizer} qui échoue,
+     * {@link AccessTokenIssuanceException}) ou l'envoi de l'e-mail de confirmation échoue, le compte n'est pas créé.
+     * L'access token est émis avant l'envoi de l'e-mail ; tant que l'e-mail doit être confirmé, aucun n'est émis
+     * (les customizers ne sont pas appelés).
+     *
+     * @throws EmailAlreadyExistsException    e-mail déjà inscrit (400)
+     * @throws UsernameAlreadyExistsException identifiant déjà pris (400)
+     */
     @Override
+    @Transactional
     public AuthResponse register(RegisterRequest registrationDto) {
         log.debug("Starting registration process for email: {}", registrationDto.getEmail());
 
-        // Vérifier si l'email existe déjà
         if (userRepository.findByEmail(registrationDto.getEmail()).isPresent()) {
             log.warn("Registration attempt with existing email: {}", registrationDto.getEmail());
             throw new EmailAlreadyExistsException("Email already registered");
         }
-
-        try {
-            // Créer un nouvel utilisateur
-            AuthUser user = new AuthUser();
-
-            user.setEmail(registrationDto.getEmail());
-            user.setUsername(registrationDto.getUsername());
-            user.setPassword(passwordEncoder.encode(registrationDto.getPassword()));
-            user.setFirstName(registrationDto.getFirstName());
-            user.setLastName(registrationDto.getLastName());
-            user.setProvider(AuthProvider.LOCAL);
-            user.setEnabled(true);
-            user.setEmailVerified(false);
-            user.setCreatedAt(LocalDateTime.now());
-
-            // Initialiser les rôles
-            Set<String> roles = new HashSet<>();
-            roles.add("ROLE_USER");
-            user.setRoles(roles);
-
-            // Générer le token de confirmation
-            String confirmationToken = generateToken();
-            user.setEmailConfirmationToken(confirmationToken);
-
-            // Sauvegarder l'utilisateur
-            AuthUser savedUser = userRepository.save(user);
-            log.info("User registered successfully: {}", savedUser.getEmail());
-
-            // Envoyer l'email de confirmation
-            emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
-
-            // Pas d'access token tant que l'e-mail doit être confirmé : le compte ne peut pas encore se connecter.
-            String jwtToken = awaitsEmailVerification(savedUser) ? null : jwtService.generateToken(savedUser);
-
-            // Retourner la réponse
-            return AuthResponse.builder()
-                    .token(jwtToken)
-                    .type("Bearer")
-                    .id(savedUser.getId())
-                    .username(savedUser.getUsername())
-                    .roles(savedUser.getRoles())
-                    .email(savedUser.getEmail())
-                    .firstName(savedUser.getFirstName())
-                    .lastName(savedUser.getLastName())
-                    .build();
-
-        } catch (Exception e) {
-            log.error("Error during registration process", e);
-            throw new RuntimeException("Failed to register user", e);
+        if (userRepository.existsByUsername(registrationDto.getUsername())) {
+            log.warn("Registration attempt with existing username: {}", registrationDto.getUsername());
+            throw new UsernameAlreadyExistsException("Username already taken");
         }
+
+        AuthUser user = new AuthUser();
+        user.setEmail(registrationDto.getEmail());
+        user.setUsername(registrationDto.getUsername());
+        user.setPassword(passwordEncoder.encode(registrationDto.getPassword()));
+        user.setFirstName(registrationDto.getFirstName());
+        user.setLastName(registrationDto.getLastName());
+        user.setProvider(AuthProvider.LOCAL);
+        user.setEnabled(true);
+        user.setEmailVerified(false);
+        user.setCreatedAt(LocalDateTime.now());
+        Set<String> roles = new HashSet<>();
+        roles.add(DEFAULT_ROLE);
+        user.setRoles(roles);
+        String confirmationToken = generateToken();
+        user.setEmailConfirmationToken(confirmationToken);
+
+        AuthUser savedUser = userRepository.save(user);
+
+        // Pas d'access token tant que l'e-mail doit être confirmé : le compte ne peut pas encore se connecter.
+        // Sinon, l'émettre avant l'envoi de l'e-mail : un échec annule l'inscription sans e-mail envoyé.
+        String jwtToken = awaitsEmailVerification(savedUser) ? null : jwtService.generateToken(savedUser);
+
+        if (jwtToken == null) {
+            // Le compte n'est utilisable qu'une fois l'e-mail confirmé : sans e-mail, pas d'inscription.
+            emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
+        } else {
+            // Confirmation facultative : une panne d'e-mail ne doit pas bloquer les inscriptions.
+            try {
+                emailService.sendConfirmationEmail(savedUser.getEmail(), confirmationToken);
+            } catch (RuntimeException e) {
+                log.error("Confirmation email could not be sent to user {}; registration kept", savedUser.getId(), e);
+            }
+        }
+        log.info("User registered successfully: {}", savedUser.getEmail());
+
+        return AuthResponse.builder()
+                .token(jwtToken)
+                .type("Bearer")
+                .id(savedUser.getId())
+                .username(savedUser.getUsername())
+                .roles(savedUser.getRoles())
+                .email(savedUser.getEmail())
+                .firstName(savedUser.getFirstName())
+                .lastName(savedUser.getLastName())
+                .build();
     }
 
     public void confirmEmail(String token) {

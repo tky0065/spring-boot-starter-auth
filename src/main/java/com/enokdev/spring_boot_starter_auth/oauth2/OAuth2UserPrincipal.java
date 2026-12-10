@@ -22,9 +22,12 @@ public class OAuth2UserPrincipal implements OAuth2User, UserDetails {
         this.authorities = authorities;
     }
 
+    /**
+     * Autorités : les rôles du compte tels quels (déjà préfixés {@code ROLE_}), comme pour un access token.
+     */
     public static OAuth2UserPrincipal create(AuthUser user, Map<String, Object> attributes) {
         List<GrantedAuthority> authorities = user.getRoles().stream()
-                .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                .map(role -> new SimpleGrantedAuthority(role))
                 .collect(Collectors.toList());
 
         return new OAuth2UserPrincipal(user, attributes, authorities);
