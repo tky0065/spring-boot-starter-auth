@@ -148,7 +148,8 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
      * (même encodé).
      */
     private static Optional<UriComponents> parseAbsolute(String uri) {
-        if (uri == null || uri.isBlank() || uri.indexOf('\\') >= 0) {
+        if (uri == null || uri.isBlank() || uri.indexOf('\\') >= 0
+                || uri.chars().anyMatch(c -> c < 0x20 || c == 0x7f) || !uri.equals(uri.strip())) {
             return Optional.empty();
         }
         UriComponents components;

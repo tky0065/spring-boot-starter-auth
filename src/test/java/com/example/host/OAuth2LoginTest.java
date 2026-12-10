@@ -490,6 +490,24 @@ class OAuth2LoginTest {
         return response;
     }
 
+    @Test
+    void failureRedirectNeverExposesTheUnderlyingReason() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        failureHandler.onAuthenticationFailure(request, response,
+                new org.springframework.security.authentication.InternalAuthenticationServiceException(
+                        "could not execute statement; constraint [UK_USERNAME]; already registered with GOOGLE"));
+
+        assertRefused(response);
+        assertThat(response.getRedirectedUrl())
+                .doesNotContain("constraint")
+                .doesNotContain("GOOGLE")
+                .endsWith("error=" + org.springframework.web.util.UriUtils.encodeQueryParam(
+                        com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService.REFUSED,
+                        java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     private static Map<String, String> redirectParams(MockHttpServletResponse response) {
         assertThat(response.getRedirectedUrl()).startsWith("http://localhost:3000/oauth2/redirect");
         return UriComponentsBuilder.fromUriString(response.getRedirectedUrl()).build()
