@@ -91,9 +91,15 @@ public class AuthUser {
         // Garantit que les valeurs obligatoires sont initialisées avant la persistance
         this.accountNonLocked = true;
         this.enabled = true;
-        this.emailVerified = false;
         this.failedAttempts = 0;
-        this.provider = AuthProvider.LOCAL;
+        // Un compte créé par OAuth2 garde son fournisseur ; sinon il passerait pour un compte local.
+        if (this.provider == null) {
+            this.provider = AuthProvider.LOCAL;
+        }
+        // Un compte local confirme son e-mail ; un compte OAuth2 garde l'attestation de son fournisseur.
+        if (this.provider == AuthProvider.LOCAL) {
+            this.emailVerified = false;
+        }
         this.providerId = providerId != null ? providerId : "";
 
         if (this.createdAt == null) {

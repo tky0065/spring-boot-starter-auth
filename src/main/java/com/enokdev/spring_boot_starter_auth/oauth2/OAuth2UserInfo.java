@@ -20,4 +20,11 @@ public abstract class OAuth2UserInfo {
     public abstract String getEmail();
 
     public abstract String getImageUrl();
+
+    /**
+     * {@code true} seulement si le fournisseur atteste que l'e-mail est vérifié.
+     */
+    public boolean isEmailVerified() {
+        return false;
+    }
 }

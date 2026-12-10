@@ -10,7 +10,8 @@ public class GithubOAuth2UserInfo extends OAuth2UserInfo {
 
     @Override
     public String getId() {
-        return ((Integer) attributes.get("id")).toString();
+        Object id = attributes.get("id");
+        return id == null ? null : String.valueOf(id);
     }
 
     @Override
