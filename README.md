@@ -106,8 +106,9 @@ curl http://localhost:8080/api/auth/current-user -H "Authorization: Bearer $ACCE
 | `spring-boot-starter-auth.swagger.title` | `Authentication API` | Titre de la documentation OpenAPI. |
 | `spring-boot-starter-auth.swagger.description` | `API for authentication management` | Description de la documentation OpenAPI. |
 | `spring-boot-starter-auth.swagger.version` | `1.0` | Version affichée dans la documentation OpenAPI. |
+| `spring-boot-starter-auth.email.reset-password-url` | aucun : `{app.base-url}/reset-password` | Page de votre application cliente vers laquelle pointe le lien de l'e-mail de réinitialisation du mot de passe ; `?token=…` (encodé) y est ajouté. Voir [Comptes et e-mails](#comptes-et-e-mails). |
 | `app.email.from` | `no-reply@localhost` | Expéditeur des e-mails. |
-| `app.base-url` | `http://localhost:8080` | Base des liens envoyés par e-mail (confirmation, réinitialisation). |
+| `app.base-url` | `http://localhost:8080` | Base des liens envoyés par e-mail : confirmation (`/api/auth/confirm-email`) et, par défaut, réinitialisation (`/reset-password`). |
 | `app.support.email` | `support@localhost` | Adresse de support citée dans l'e-mail de verrouillage. |
 
 `spring-boot-starter-auth.jwt.expiration` n'existe plus (remplacée par `access-token-ttl` et `refresh-token-ttl`) ; une valeur restante est ignorée.
@@ -234,7 +235,7 @@ Un compte inactif, verrouillé ou non confirmé n'est signalé qu'avec le bon mo
 ## Comptes et e-mails
 
 - **Inscription** : le compte reçoit le rôle `ROLE_USER` ; un e-mail de confirmation est envoyé avec le lien `{app.base-url}/api/auth/confirm-email?token=…`. Par défaut, le compte ne peut se connecter qu'après avoir confirmé son e-mail (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
-- **Mot de passe oublié** : `POST /api/auth/forgot-password?email=…` répond toujours 200 avec le même texte, pour ne pas révéler quels e-mails ont un compte. Il n'envoie l'e-mail qu'à un compte local actif (rien pour un e-mail inconnu, un compte OAuth2 ou un compte désactivé ; un échec d'envoi est seulement journalisé). Cet e-mail contient le lien `{app.base-url}/api/auth/reset-password?token=…` et le token lui-même. L'endpoint de réinitialisation attend un `POST` avec `token` et `newPassword` : faites pointer `app.base-url` vers une page de votre frontend qui collecte le nouveau mot de passe et appelle l'API, ou remplacez `IEmailService`.
+- **Mot de passe oublié** : `POST /api/auth/forgot-password?email=…` répond toujours 200 avec le même texte, pour ne pas révéler quels e-mails ont un compte. Il n'envoie l'e-mail qu'à un compte local actif (rien pour un e-mail inconnu, un compte OAuth2 ou un compte désactivé ; un échec d'envoi est seulement journalisé). Cet e-mail contient le lien `{spring-boot-starter-auth.email.reset-password-url}?token=…` (défaut : `{app.base-url}/reset-password?token=…`) et le token lui-même. Ce lien s'ouvre en `GET` dans le navigateur : il doit mener à une page de **votre application cliente**, qui lit `token` dans l'URL, collecte le nouveau mot de passe et appelle `POST /api/auth/reset-password` avec `token` et `newPassword` (l'API n'accepte que `POST`). Le token est encodé dans l'URL ; si l'URL configurée a déjà des paramètres (`?lang=fr`), `token` y est ajouté (`&token=…`). Les URL contenant un token ne sont jamais journalisées. Pour un autre format de lien, remplacez `IEmailService`.
   **Attention** : `token` et `newPassword` sont des paramètres de requête, donc le nouveau mot de passe apparaît dans l'URL. Il peut se retrouver dans les journaux d'accès du serveur, d'un proxy inverse ou d'un équilibreur de charge. Configurez ces composants pour ne pas journaliser la chaîne de requête de `/api/auth/reset-password` (ni celle de `/api/auth/confirm-email`, qui porte un token).
 - **Verrouillage** : un e-mail d'alerte cite `app.support.email`.
 - **E-mails facultatifs** : sans `JavaMailSender` (aucun `spring.mail.host`), le starter démarre ; chaque e-mail est journalisé (WARN `No JavaMailSender configured…`) et n'est pas envoyé. Pour envoyer réellement, configurez `spring.mail.*`. Les modèles Thymeleaf sont `confirmation-email`, `reset-password-email` et `account-locked-email` ; pour d'autres contenus ou un autre canal, fournissez votre propre `IEmailService`.
@@ -415,6 +416,7 @@ spring.mail.properties.mail.smtp.starttls.enable=true
 app.email.from=no-reply@example.com
 app.support.email=support@example.com
 app.base-url=https://api.example.com
+spring-boot-starter-auth.email.reset-password-url=https://app.example.com/reset-password
 
 # --- CORS (endpoints /api/auth/** du starter) ---
 spring-boot-starter-auth.cors.allowed-origins=https://app.example.com
