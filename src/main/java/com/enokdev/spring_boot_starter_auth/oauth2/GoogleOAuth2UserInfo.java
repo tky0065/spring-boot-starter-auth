@@ -23,6 +23,13 @@ public class GoogleOAuth2UserInfo extends OAuth2UserInfo {
         return (String) attributes.get("email");
     }
 
+    /** Claim OpenID Connect {@code email_verified} (booléen, ou chaîne selon l'endpoint). */
+    @Override
+    public boolean isEmailVerified() {
+        Object verified = attributes.get("email_verified");
+        return Boolean.TRUE.equals(verified) || "true".equalsIgnoreCase(String.valueOf(verified));
+    }
+
     @Override
     public String getImageUrl() {
         return (String) attributes.get("picture");

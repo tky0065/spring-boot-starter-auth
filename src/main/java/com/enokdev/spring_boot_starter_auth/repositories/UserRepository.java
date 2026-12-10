@@ -14,6 +14,8 @@ public interface UserRepository extends JpaRepository<AuthUser, Long> {
 
     Optional<AuthUser> findByEmail(String email);
 
+    Optional<AuthUser> findByEmailIgnoreCase(String email);
+
     Optional<AuthUser> findByResetToken(String token);
 
     Optional<AuthUser> findByEmailConfirmationToken(String token);

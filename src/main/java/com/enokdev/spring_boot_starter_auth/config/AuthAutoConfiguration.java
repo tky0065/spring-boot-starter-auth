@@ -166,15 +166,18 @@ public class AuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(CustomOAuth2UserService.class)
-    public CustomOAuth2UserService customOAuth2UserService(UserRepository userRepository) {
-        return new CustomOAuth2UserService(userRepository);
+    public CustomOAuth2UserService customOAuth2UserService(UserRepository userRepository, IAuthService authService) {
+        return new CustomOAuth2UserService(userRepository, authService);
     }
 
     @Bean
     @ConditionalOnMissingBean(OAuth2AuthenticationSuccessHandler.class)
     public OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler(JwtService jwtService,
-                                                                                 OAuth2Properties oAuth2Properties) {
-        return new OAuth2AuthenticationSuccessHandler(jwtService, oAuth2Properties);
+                                                                                 RefreshTokenService refreshTokenService,
+                                                                                 OAuth2Properties oAuth2Properties,
+                                                                                 OAuth2AuthenticationFailureHandler failureHandler) {
+        return new OAuth2AuthenticationSuccessHandler(jwtService, refreshTokenService, oAuth2Properties,
+                failureHandler);
     }
 
     @Bean
