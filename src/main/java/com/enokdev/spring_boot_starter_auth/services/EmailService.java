@@ -96,7 +96,7 @@ public class EmailService implements IEmailService {
     }
 
     private void sendHtmlEmail(String to, String subject, String htmlContent) {
-        JavaMailSender sender = mailSender.getIfAvailable();
+        JavaMailSender sender = mailSender.getIfUnique();
         if (sender == null) {
             log.warn("No JavaMailSender configured (spring.mail.host); email '{}' to {} not sent", subject, to);
             return;

@@ -33,6 +33,7 @@ import org.springframework.core.type.AnnotationMetadata;
 })
 @EnableConfigurationProperties({AuthProperties.class, OAuth2Properties.class})
 @Import({
+        JwtSecret.class,
         AuthAutoConfiguration.StarterPackages.class,
         SecurityConfig.class,
         JwtAuthFilter.class,

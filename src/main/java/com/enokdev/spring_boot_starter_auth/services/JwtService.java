@@ -5,11 +5,11 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
+import com.enokdev.spring_boot_starter_auth.config.JwtSecret;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,27 +18,12 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
-    static final String SECRET_PROPERTY = "spring-boot-starter-auth.jwt.secret";
-    private static final int MIN_SECRET_BYTES = 32;
-
     private final SecretKey signingKey;
     private final long jwtExpiration;
 
     public JwtService(AuthProperties authProperties) {
-        this.signingKey = signingKey(authProperties.getJwt().getSecret());
+        this.signingKey = Keys.hmacShaKeyFor(JwtSecret.requireValid(authProperties.getJwt().getSecret()));
         this.jwtExpiration = authProperties.getJwt().getExpiration();
-    }
-
-    private static SecretKey signingKey(String secret) {
-        if (secret == null || secret.isBlank()) {
-            throw new IllegalStateException(SECRET_PROPERTY + " must be set (at least 256 bits / 32 bytes)");
-        }
-        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < MIN_SECRET_BYTES) {
-            throw new IllegalStateException(SECRET_PROPERTY + " must be at least 256 bits (32 bytes), got "
-                    + bytes.length * 8 + " bits");
-        }
-        return Keys.hmacShaKeyFor(bytes);
     }
 
     public String generateToken(AuthUser user) {

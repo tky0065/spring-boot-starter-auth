@@ -23,14 +23,14 @@ class JwtSecretValidationTest {
     @Test
     void startupFailsWithoutSecret() {
         assertThatThrownBy(() -> start(""))
-                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(SECRET_PROPERTY);
     }
 
     @Test
     void startupFailsWithSecretShorterThan256Bits() {
         assertThatThrownBy(() -> start("a".repeat(31)))
-                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(SECRET_PROPERTY)
                 .hasMessageContaining("256");
     }

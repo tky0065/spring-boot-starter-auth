@@ -32,10 +32,10 @@ public class AuthProperties {
         private String secret;
 
         /**
-         * Durée de validité du token JWT en millisecondes
-         * Par défaut: 24 heures (86400000 ms)
+         * Durée de validité du token JWT en millisecondes.
+         * Par défaut : 10 minutes (600000 ms), la durée effective de la 1.x.
          */
-        private long expiration = 86400000;
+        private long expiration = 600000;
     }
 
     /**
