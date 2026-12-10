@@ -1,9 +1,11 @@
 package com.example.host;
 
+import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.config.OAuth2Properties;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import com.enokdev.spring_boot_starter_auth.oauth2.AuthProvider;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
+import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2UserPrincipal;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
@@ -21,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -37,11 +40,11 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.blankOrNullString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
@@ -87,6 +90,12 @@ class OAuth2LoginTest {
 
     @Autowired
     ClientRegistrationRepository clientRegistrations;
+
+    @Autowired
+    OAuth2AuthenticationFailureHandler failureHandler;
+
+    @Autowired
+    IAuthService authService;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -168,32 +177,185 @@ class OAuth2LoginTest {
     }
 
     @Test
-    void unauthorizedRedirectUriIsRejectedWithoutIssuingTokens() {
+    void authorizedRedirectUriIsNormalised() throws Exception {
+        for (String uri : new String[]{
+                "HTTPS://APP.EXAMPLE.COM/callback",
+                "https://app.example.com:443/callback",
+                "https://app.example.com/callback/",
+                "http://localhost:3000/oauth2/redirect?from=x"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/callback/google");
+            request.setParameter("redirect_uri", uri);
+
+            assertThat(succeed(request).getQueryParams().getFirst("refreshToken")).as(uri).isNotBlank();
+        }
+    }
+
+    @Test
+    void unauthorizedRedirectUriGoesToFailureUrlWithoutIssuingTokens() throws Exception {
         for (String uri : new String[]{
                 "https://evil.example.com/steal",
                 "http://localhost:3000.evil.com/oauth2/redirect",
                 "http://localhost:3000@evil.com/oauth2/redirect",
-                "https://app.example.com/callbackevil"}) {
+                "https://app.example.com/callbackevil",
+                "https://app.example.com:8443/callback",
+                "http://app.example.com/callback",
+                "//app.example.com/callback",
+                "app.example.com/callback",
+                "https://app.example.com/callback#frag",
+                "https://app.example.com/callback/../admin",
+                "https://app.example.com/callback/%2e%2e/admin",
+                "https://app.example.com/callback/%2E%2E/admin",
+                "not a uri"}) {
             MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/callback/google");
             request.setParameter("redirect_uri", uri);
 
-            assertThatThrownBy(() -> succeed(request))
-                    .as(uri)
-                    .isInstanceOf(IllegalArgumentException.class);
+            assertRefused(respond(request, principal(user)));
         }
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM refresh_tokens", Integer.class)).isZero();
+        assertThat(refreshTokenCount()).isZero();
     }
 
     @Test
-    void withoutAuthorizedRedirectUrisNoRequestedRedirectIsAccepted() {
+    void withoutAuthorizedRedirectUrisNoRequestedRedirectIsAccepted() throws Exception {
         OAuth2Properties properties = new OAuth2Properties();
-        OAuth2AuthenticationSuccessHandler handler = new OAuth2AuthenticationSuccessHandler(null, null, properties);
+        properties.setFailureUrl("/login?error=oauth2-failed");
+        OAuth2AuthenticationSuccessHandler handler = new OAuth2AuthenticationSuccessHandler(null, null, properties,
+                new OAuth2AuthenticationFailureHandler(properties));
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/callback/google");
         request.setParameter("redirect_uri", "http://localhost:3000/oauth2/redirect");
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        assertThatThrownBy(() -> handler.onAuthenticationSuccess(request, new MockHttpServletResponse(),
-                new OAuth2AuthenticationToken(OAuth2UserPrincipal.create(user, Map.of("sub", "x")), Set.of(), "google")))
-                .isInstanceOf(IllegalArgumentException.class);
+        handler.onAuthenticationSuccess(request, response,
+                new OAuth2AuthenticationToken(principal(user), Set.of(), "google"));
+
+        assertRefused(response);
+    }
+
+    @Test
+    void disabledOrLockedUserReachingTheSuccessHandlerGetsNoTokens() throws Exception {
+        user.setEnabled(false);
+        assertRefused(respond(new MockHttpServletRequest("GET", "/oauth2/callback/google"), principal(user)));
+
+        user.setEnabled(true);
+        user.setAccountNonLocked(false);
+        user.setLockTime(LocalDateTime.now());
+        assertRefused(respond(new MockHttpServletRequest("GET", "/oauth2/callback/google"), principal(user)));
+
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void disabledUserIsRefusedAtLogin() throws Exception {
+        user.setEnabled(false);
+        userRepository.save(user);
+
+        assertRefused(callback("google", GOOGLE_USERINFO, googleUser(true)));
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void lockedUserIsRefusedAtLogin() throws Exception {
+        user.setAccountNonLocked(false);
+        user.setLockTime(LocalDateTime.now().minusHours(1));
+        userRepository.save(user);
+
+        assertRefused(callback("google", GOOGLE_USERINFO, googleUser(true)));
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void expiredLockIsLiftedAtLoginLikeTheClassicLogin() throws Exception {
+        user.setAccountNonLocked(false);
+        user.setLockTime(LocalDateTime.now().minusHours(25));
+        userRepository.save(user);
+
+        Map<String, String> params = redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
+
+        assertThat(params.get("refreshToken")).isNotBlank();
+        assertThat(userRepository.findByEmail("dora@example.com").orElseThrow().isAccountNonLocked()).isTrue();
+    }
+
+    @Test
+    void newUserWhoseEmailIsAlreadyAUsernameIsRefusedWithoutLinkingAccounts() throws Exception {
+        AuthUser local = new AuthUser();
+        local.setUsername("erin@example.com");
+        local.setEmail("someone-else@example.com");
+        local.setPassword("x");
+        userRepository.save(local);
+
+        assertRefused(callback("github", GITHUB_USERINFO, githubUser("erin@example.com")));
+
+        assertThat(userRepository.findByEmail("erin@example.com")).isEmpty();
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void legacyUserWithoutUsernameWhoseEmailIsTakenAsUsernameIsRefused() throws Exception {
+        user.setUsername(null);
+        userRepository.save(user);
+        AuthUser local = new AuthUser();
+        local.setUsername("dora@example.com");
+        local.setEmail("other@example.com");
+        local.setPassword("x");
+        userRepository.save(local);
+
+        assertRefused(callback("google", GOOGLE_USERINFO, googleUser(true)));
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void legacyUserWithoutUsernameGetsItsEmailAsUsername() throws Exception {
+        user.setUsername(null);
+        userRepository.save(user);
+
+        Map<String, String> params = redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
+
+        assertThat(userRepository.findByEmail("dora@example.com").orElseThrow().getUsername())
+                .isEqualTo("dora@example.com");
+        mockMvc.perform(get("/api/auth/current-user").header("Authorization", "Bearer " + params.get("token")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void googleUserWithUnverifiedOrMissingEmailVerificationIsRefused() throws Exception {
+        userRepository.deleteAll();
+
+        assertRefused(callback("google", GOOGLE_USERINFO, googleUser(false)));
+        assertRefused(callback("google", GOOGLE_USERINFO, """
+                {"sub": "google-sub-1", "name": "Dora", "email": "dora@example.com"}"""));
+
+        assertThat(userRepository.count()).isZero();
+        assertThat(refreshTokenCount()).isZero();
+    }
+
+    @Test
+    void newGoogleUserHasAVerifiedEmail() throws Exception {
+        userRepository.deleteAll();
+
+        redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
+
+        AuthUser dora = userRepository.findByEmail("dora@example.com").orElseThrow();
+        assertThat(dora.isEmailVerified()).isTrue();
+        assertThat(dora.getProvider()).isEqualTo(AuthProvider.GOOGLE);
+    }
+
+    @Test
+    void emailMatchIgnoresCase() throws Exception {
+        redirectParams(callback("google", GOOGLE_USERINFO, """
+                {"sub": "google-sub-1", "name": "Dora", "email": "Dora@Example.com", "email_verified": true}"""));
+
+        assertThat(userRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void localRegistrationStillStartsWithAnUnverifiedEmail() throws Exception {
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"username":"carol","email":"carol@example.com","password":"Carol-password1",
+                         "firstName":"Carol","lastName":"Doe"}"""))
+                .andExpect(status().isOk());
+
+        AuthUser carol = userRepository.findByUsername("carol").orElseThrow();
+        assertThat(carol.isEmailVerified()).isFalse();
+        assertThat(carol.getProvider()).isEqualTo(AuthProvider.LOCAL);
     }
 
     @Test
@@ -216,15 +378,13 @@ class OAuth2LoginTest {
 
     @Test
     void newGithubUserGetsAPairUsableOnProtectedEndpointsAndRefresh() throws Exception {
-        // id au-delà d'un int : désérialisé en Long
-        Map<String, String> params = loginThroughProvider("github", "https://api.github.com/user", """
-                {"id": 5000000000, "login": "erin-gh", "name": "Erin", "email": "erin@example.com",
-                 "avatar_url": "https://avatars.example.com/erin"}""");
+        Map<String, String> params = redirectParams(callback("github", GITHUB_USERINFO,
+                githubUser("erin@example.com")));
 
         AuthUser erin = userRepository.findByEmail("erin@example.com").orElseThrow();
         assertThat(erin.getProvider()).isEqualTo(AuthProvider.GITHUB);
         assertThat(erin.getProviderId()).isEqualTo("5000000000");
-        assertThat(erin.getUsername()).isNotBlank();
+        assertThat(erin.getUsername()).isEqualTo("erin@example.com");
 
         mockMvc.perform(get("/api/auth/current-user").header("Authorization", "Bearer " + params.get("token")))
                 .andExpect(status().isOk());
@@ -242,12 +402,8 @@ class OAuth2LoginTest {
 
     @Test
     void returningGoogleUserKeepsItsAccountAndGetsANewLineage() throws Exception {
-        String userInfo = """
-                {"sub": "google-sub-1", "name": "Dora D.", "email": "dora@example.com",
-                 "picture": "https://example.com/dora.png"}""";
-        loginThroughProvider("google", "https://www.googleapis.com/oauth2/v3/userinfo", userInfo);
-        Map<String, String> params =
-                loginThroughProvider("google", "https://www.googleapis.com/oauth2/v3/userinfo", userInfo);
+        redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
+        Map<String, String> params = redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
 
         assertThat(userRepository.count()).isEqualTo(1);
         assertThat(userRepository.findByEmail("dora@example.com").orElseThrow().getName()).isEqualTo("Dora D.");
@@ -257,11 +413,28 @@ class OAuth2LoginTest {
                 .andExpect(status().isOk());
     }
 
+    private static final String GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v3/userinfo";
+    private static final String GITHUB_USERINFO = "https://api.github.com/user";
+
+    private static String googleUser(boolean emailVerified) {
+        return """
+                {"sub": "google-sub-1", "name": "Dora D.", "email": "dora@example.com",
+                 "email_verified": %s, "picture": "https://example.com/dora.png"}""".formatted(emailVerified);
+    }
+
+    /** id au-delà d'un int : désérialisé en Long. */
+    private static String githubUser(String email) {
+        return """
+                {"id": 5000000000, "login": "erin-gh", "name": "Erin", "email": "%s",
+                 "avatar_url": "https://avatars.example.com/erin"}""".formatted(email);
+    }
+
     /**
-     * Rejoue la fin du flux OAuth2 sans réseau : le service utilisateur du starter interroge le userinfo
-     * simulé du fournisseur, puis le gestionnaire de succès émet la paire.
+     * Rejoue la fin du flux OAuth2 sans réseau, comme le filtre de login : le service utilisateur du starter
+     * interroge le userinfo simulé du fournisseur, puis le gestionnaire de succès émet la paire ; un refus
+     * passe par le gestionnaire d'échec.
      */
-    private Map<String, String> loginThroughProvider(String registrationId, String userInfoUri, String userInfoJson)
+    private MockHttpServletResponse callback(String registrationId, String userInfoUri, String userInfoJson)
             throws Exception {
         RestTemplate restTemplate = new RestTemplate();
         restTemplate.setErrorHandler(new OAuth2ErrorResponseErrorHandler());
@@ -269,34 +442,63 @@ class OAuth2LoginTest {
         provider.expect(requestTo(userInfoUri))
                 .andExpect(header("Authorization", "Bearer provider-access-token"))
                 .andRespond(withSuccess(userInfoJson, MediaType.APPLICATION_JSON));
-        CustomOAuth2UserService userService = new CustomOAuth2UserService(userRepository);
+        CustomOAuth2UserService userService = new CustomOAuth2UserService(userRepository, authService);
         userService.setRestOperations(restTemplate);
 
         ClientRegistration registration = clientRegistrations.findByRegistrationId(registrationId);
         OAuth2AccessToken accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
                 "provider-access-token", Instant.now(), Instant.now().plusSeconds(60));
-        OAuth2User principal = userService.loadUser(new OAuth2UserRequest(registration, accessToken));
-        provider.verify();
-
-        OAuth2AuthenticationToken authentication =
-                new OAuth2AuthenticationToken(principal, principal.getAuthorities(), registrationId);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/callback/" + registrationId);
         MockHttpServletResponse response = new MockHttpServletResponse();
-        successHandler.onAuthenticationSuccess(
-                new MockHttpServletRequest("GET", "/oauth2/callback/" + registrationId), response, authentication);
+        OAuth2User principal;
+        try {
+            principal = userService.loadUser(new OAuth2UserRequest(registration, accessToken));
+        } catch (AuthenticationException e) {
+            failureHandler.onAuthenticationFailure(request, response, e);
+            return response;
+        } finally {
+            provider.verify();
+        }
+        successHandler.onAuthenticationSuccess(request, response,
+                new OAuth2AuthenticationToken(principal, principal.getAuthorities(), registrationId));
+        return response;
+    }
+
+    private static Map<String, String> redirectParams(MockHttpServletResponse response) {
+        assertThat(response.getRedirectedUrl()).startsWith("http://localhost:3000/oauth2/redirect");
         return UriComponentsBuilder.fromUriString(response.getRedirectedUrl()).build()
                 .getQueryParams().toSingleValueMap();
     }
 
-    private UriComponents succeed(MockHttpServletRequest request) throws Exception {
-        OAuth2UserPrincipal principal = OAuth2UserPrincipal.create(user,
-                Map.of("sub", "google-sub-1", "email", "dora@example.com", "name", "Dora"));
-        OAuth2AuthenticationToken authentication =
-                new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "google");
-        MockHttpServletResponse response = new MockHttpServletResponse();
+    private static void assertRefused(MockHttpServletResponse response) {
+        assertThat(response.getStatus()).isEqualTo(302);
+        assertThat(response.getRedirectedUrl())
+                .startsWith("/login?error=oauth2-failed&error=")
+                .doesNotContain("token");
+    }
 
-        successHandler.onAuthenticationSuccess(request, response, authentication);
+    private int refreshTokenCount() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM refresh_tokens", Integer.class);
+    }
+
+    private static OAuth2UserPrincipal principal(AuthUser user) {
+        return OAuth2UserPrincipal.create(user,
+                Map.of("sub", "google-sub-1", "email", "dora@example.com", "name", "Dora"));
+    }
+
+    private MockHttpServletResponse respond(MockHttpServletRequest request, OAuth2UserPrincipal principal)
+            throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        successHandler.onAuthenticationSuccess(request, response,
+                new OAuth2AuthenticationToken(principal, principal.getAuthorities(), "google"));
+        return response;
+    }
+
+    private UriComponents succeed(MockHttpServletRequest request) throws Exception {
+        MockHttpServletResponse response = respond(request, principal(user));
 
         assertThat(response.getStatus()).isEqualTo(302);
+        assertThat(response.getRedirectedUrl()).doesNotStartWith("/login");
         return UriComponentsBuilder.fromUriString(response.getRedirectedUrl()).build();
     }
 }

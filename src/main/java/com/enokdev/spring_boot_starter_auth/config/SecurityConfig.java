@@ -94,7 +94,7 @@ public class SecurityConfig {
                 });
 
         if (oAuth2Properties.isEnabled()) {
-            if (clientRegistrations.getIfAvailable() == null) {
+            if (clientRegistrations.stream().findAny().isEmpty()) {
                 throw new IllegalStateException("spring-boot-starter-auth.oauth2.enabled=true requires at least one "
                         + "OAuth2 provider: set spring.security.oauth2.client.registration.<provider>.client-id and "
                         + ".client-secret (google, github), or declare a ClientRegistrationRepository bean");

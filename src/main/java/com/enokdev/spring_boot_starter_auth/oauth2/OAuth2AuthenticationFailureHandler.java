@@ -23,6 +23,7 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
 
         targetUrl = UriComponentsBuilder.fromUriString(targetUrl)
                 .queryParam("error", exception.getLocalizedMessage())
+                .encode()
                 .build().toUriString();
 
         getRedirectStrategy().sendRedirect(request, response, targetUrl);
