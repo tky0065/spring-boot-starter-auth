@@ -126,10 +126,15 @@ public class AuthController {
         return ResponseEntity.ok("Email confirmed successfully");
     }
 
+    /** Même réponse que le compte existe ou non (pas d'énumération des comptes). */
+    static final String FORGOT_PASSWORD_RESPONSE =
+            "If an account exists for this email, a password reset link has been sent";
+
     @PostMapping("/forgot-password")
+    @Operation(summary = "Mot de passe oublié : toujours 200 avec le même texte ; l'e-mail ne part que pour un compte local actif")
     public ResponseEntity<String> forgotPassword(@RequestParam String email) {
         authService.initiatePasswordReset(email);
-        return ResponseEntity.ok("Password reset email sent");
+        return ResponseEntity.ok(FORGOT_PASSWORD_RESPONSE);
     }
 
     @PostMapping("/reset-password")

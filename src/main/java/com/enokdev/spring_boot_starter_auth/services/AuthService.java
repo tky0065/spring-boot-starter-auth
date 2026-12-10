@@ -325,16 +325,37 @@ public class AuthService implements IAuthService {
         userRepository.save(user);
     }
 
+    /**
+     * Ne révèle jamais si un compte existe : aucune exception pour un e-mail inconnu, un compte OAuth2, un compte
+     * désactivé ou un échec d'envoi (journalisé). Le token et l'e-mail ne concernent qu'un compte local actif.
+     */
     public void initiatePasswordReset(String email) {
-        AuthUser user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new UserNotFoundException("User not found"));
+        AuthUser user = userRepository.findByEmail(email).orElse(null);
+        if (user == null) {
+            log.debug("Password reset requested for an unknown email; nothing sent");
+            return;
+        }
+        if (user.getProvider() != null && user.getProvider() != AuthProvider.LOCAL) {
+            // Compte OAuth2 : pas de mot de passe local, lui en créer un ouvrirait un second moyen de connexion.
+            log.debug("Password reset requested for OAuth2 account {} ({}); nothing sent", user.getId(), user.getProvider());
+            return;
+        }
+        if (!user.isEnabled()) {
+            log.debug("Password reset requested for disabled account {}; nothing sent", user.getId());
+            return;
+        }
 
         String resetToken = generateToken();
         user.setResetToken(resetToken);
         user.setResetTokenExpiry(LocalDateTime.now().plusHours(24));
 
         userRepository.save(user);
-        emailService.sendPasswordResetEmail(email, resetToken);
+        try {
+            emailService.sendPasswordResetEmail(user.getEmail(), resetToken);
+        } catch (RuntimeException e) {
+            // Même réponse qu'en cas de succès : un échec visible révélerait l'existence du compte.
+            log.error("Failed to send password reset email for account {}", user.getId(), e);
+        }
     }
 
     public void resetPassword(String token, String newPassword) {
