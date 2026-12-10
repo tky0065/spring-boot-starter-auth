@@ -246,7 +246,9 @@ class OAuth2OidcLoginTest {
         provider.verify();
         assertThat(principal.getIdToken().getSubject()).isEqualTo("google-sub-1");
         assertThat(principal.getEmail()).isEqualTo("dora@example.com");
-        assertThat(principal.getAuthorities()).extracting(Object::toString).contains("ROLE_USER");
+        assertThat(principal.getAuthorities()).extracting(Object::toString)
+                .contains("ROLE_USER")
+                .doesNotContain("ROLE_ROLE_USER");
     }
 
     private AuthUser existingGoogleUser() {
@@ -258,7 +260,7 @@ class OAuth2OidcLoginTest {
         user.setProviderId("google-sub-1");
         user.setEnabled(true);
         user.setEmailVerified(true);
-        user.setRoles(Set.of("USER"));
+        user.setRoles(Set.of("ROLE_USER"));
         return userRepository.save(user);
     }
 

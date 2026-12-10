@@ -110,6 +110,9 @@ class OAuth2LoginTest {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
     @Value("${spring-boot-starter-auth.jwt.secret}")
     String secret;
 
@@ -127,8 +130,90 @@ class OAuth2LoginTest {
         oauthUser.setProviderId("google-sub-1");
         oauthUser.setEnabled(true);
         oauthUser.setEmailVerified(true);
-        oauthUser.setRoles(Set.of("USER"));
+        oauthUser.setRoles(Set.of("ROLE_USER"));
         user = userRepository.save(oauthUser);
+    }
+
+    @Test
+    void newOAuth2UserGetsTheSameRoleAsALocalAccount() throws Exception {
+        Map<String, String> params = redirectParams(callback("github", GITHUB_USERINFO,
+                githubUser("erin@example.com")));
+
+        assertThat(userRepository.findByEmail("erin@example.com").orElseThrow().getRoles())
+                .containsExactly("ROLE_USER");
+        assertThat(rolesClaim(params.get("token"))).containsExactly("ROLE_USER");
+        assertHasRoleUser(params.get("token"));
+    }
+
+    @Test
+    void oauth2PrincipalAuthoritiesAreTheStoredRoles() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer provider = MockRestServiceServer.bindTo(restTemplate).build();
+        provider.expect(requestTo(GOOGLE_USERINFO))
+                .andRespond(withSuccess(googleUser(true), MediaType.APPLICATION_JSON));
+        CustomOAuth2UserService userService = new CustomOAuth2UserService(userRepository, authService);
+        userService.setRestOperations(restTemplate);
+        OAuth2AccessToken accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
+                "provider-access-token", Instant.now(), Instant.now().plusSeconds(60));
+
+        OAuth2User principal = userService.loadUser(
+                new OAuth2UserRequest(clientRegistrations.findByRegistrationId("google"), accessToken));
+
+        assertThat(principal.getAuthorities()).extracting(Object::toString).containsExactly("ROLE_USER");
+    }
+
+    /**
+     * Comptes OAuth2 créés avant la 2.0 avec le rôle {@code USER} : normalisés en {@code ROLE_USER} à leur
+     * prochaine connexion, leurs autres rôles inchangés.
+     */
+    @Test
+    void legacyUserRoleIsNormalisedAtNextOAuth2Login() throws Exception {
+        user.setRoles(new java.util.HashSet<>(Set.of("USER", "ROLE_ADMIN")));
+        userRepository.save(user);
+
+        Map<String, String> params = redirectParams(callback("google", GOOGLE_USERINFO, googleUser(true)));
+
+        assertThat(userRepository.findByEmail("dora@example.com").orElseThrow().getRoles())
+                .containsExactlyInAnyOrder("ROLE_USER", "ROLE_ADMIN");
+        assertThat(rolesClaim(params.get("token"))).containsExactlyInAnyOrder("ROLE_USER", "ROLE_ADMIN");
+        assertHasRoleUser(params.get("token"));
+    }
+
+    @Test
+    void localAccountAlsoHasRoleUser() throws Exception {
+        AuthUser local = new AuthUser();
+        local.setUsername("carol");
+        local.setEmail("carol@example.com");
+        local.setPassword(passwordEncoder.encode("Carol-password1"));
+        local.setProvider(AuthProvider.LOCAL);
+        local.setEnabled(true);
+        local.setEmailVerified(true);
+        local.setRoles(Set.of("ROLE_USER"));
+        userRepository.save(local);
+
+        String token = JsonPath.read(mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"carol\",\"password\":\"Carol-password1\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.token");
+
+        assertHasRoleUser(token);
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.List<Object> rolesClaim(String token) {
+        return Jwts.parser()
+                .verifyWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
+                .build()
+                .parseSignedClaims(token)
+                .getPayload()
+                .get("roles", java.util.List.class);
+    }
+
+    /** {@code hasRole("USER")} : l'access token donne l'autorité {@code ROLE_USER}. */
+    private void assertHasRoleUser(String token) throws Exception {
+        mockMvc.perform(get("/api/custom/has-role-user").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.content().string("true"));
     }
 
     @Test

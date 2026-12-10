@@ -27,9 +27,12 @@ public class OidcUserPrincipal extends OAuth2UserPrincipal implements OidcUser {
         this.userInfo = oidcUser.getUserInfo();
     }
 
+    /**
+     * Autorités : les rôles du compte tels quels (déjà préfixés {@code ROLE_}), comme pour un access token.
+     */
     public static OidcUserPrincipal create(AuthUser user, OidcUser oidcUser) {
         List<GrantedAuthority> authorities = user.getRoles().stream()
-                .map(role -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + role))
+                .map(role -> (GrantedAuthority) new SimpleGrantedAuthority(role))
                 .toList();
         return new OidcUserPrincipal(user, oidcUser, authorities);
     }

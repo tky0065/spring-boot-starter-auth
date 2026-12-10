@@ -11,6 +11,7 @@ En résumé, pour la plupart des applications hôtes :
 5. Côté client : envoyer l'access token sur les endpoints désormais protégés, conserver le refresh token, appeler `POST /api/auth/refresh` et envoyer le refresh token au logout, traiter les codes 401/403 du login.
 6. Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (plus aucune origine autorisée par défaut) et déclarer votre propre politique CORS pour vos routes.
 7. Marquer les comptes locaux existants comme confirmés (ou désactiver l'exigence) : par défaut, un compte dont l'e-mail n'est pas confirmé ne peut plus se connecter (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
+8. Donner le rôle `ROLE_USER` aux comptes OAuth2 existants (SQL dans [Rôles](#rôles)), ou les laisser le recevoir à leur prochaine connexion OAuth2.
 
 Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé de signature change) : les utilisateurs doivent se reconnecter une fois.
 
@@ -74,6 +75,7 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | `POST /api/auth/logout` exige un access token **et** un corps `{"refreshToken": "…"}` (sans corps : **400**). Il révoque la lignée de ce refresh token ; les autres sessions de l'utilisateur restent valides ; l'access token expire seul. | Envoyer le refresh token au logout, puis l'oublier côté client. |
 | La réinitialisation du mot de passe révoque toutes les sessions (lignées) de l'utilisateur. | Rien ; prévenir vos utilisateurs qu'ils seront déconnectés de leurs appareils. |
 | L'inscription (`POST /api/auth/register`) ne renvoie un access token (seul, sans refresh token) que si `registration.require-email-verification=false` ; par défaut, elle n'en renvoie plus. | Après confirmation de l'e-mail, appeler le login pour obtenir une paire. |
+| `POST /api/auth/register` : 400 pour un corps invalide, un e-mail déjà inscrit (`Email already registered`) ou un identifiant déjà pris (`Username already taken`) ; toute autre erreur (customizer qui échoue, envoi de l'e-mail de confirmation, base) donne un **500** générique (`An error occurred during registration`) et le compte n'est pas créé. En 1.x, toute erreur donnait 400 `Failed to register user`, compte parfois créé. | Traiter le 500 comme une erreur serveur ; ne plus dépendre du message `Failed to register user`. |
 
 ## Codes HTTP du login
 
@@ -96,6 +98,31 @@ En 1.x, la confirmation de l'e-mail n'avait aucun effet : tout compte était act
 | `GET /api/auth/confirm-email?token=…` met désormais `email_verified` à vrai (en 1.x il mettait `enabled` à vrai, déjà vrai). Le token ne sert qu'une fois et n'expire pas. | Rien. |
 | `enabled` est l'interrupteur de l'administration : vrai à l'inscription, il n'est plus écrasé à l'insertion (`prePersist` conserve aussi `email_verified`), et la confirmation de l'e-mail ne réactive pas un compte désactivé. | Si vous créez des utilisateurs vous-même, renseigner `enabled` et `emailVerified` (défauts : `true` et `false`) : un utilisateur local créé directement par le dépôt avec `emailVerified = false` reçoit désormais 403 au login tant que l'exigence est active. La règle s'applique au login et au refresh ; un access token déjà émis reste valide jusqu'à son expiration. |
 | Comptes OAuth2 (Google, GitHub) : non concernés par la règle. | Rien. |
+
+## Rôles
+
+| Changement | Action |
+|---|---|
+| Les comptes OAuth2 reçoivent le rôle `ROLE_USER`, comme les comptes locaux (en 1.x : `USER`). Les autorités sont les rôles stockés, tels quels : `hasRole("USER")` vaut pour les deux origines, et le claim `roles` des access tokens est le même. | Remplacer `hasAuthority("USER")` par `hasRole("USER")` (ou `hasAuthority("ROLE_USER")`) dans vos règles. |
+| Un compte OAuth2 existant qui a le rôle `USER` le voit remplacé par `ROLE_USER` à sa prochaine connexion OAuth2 (ses autres rôles sont conservés). Jusque-là, ses access tokens portent encore `USER`. | Pour tout normaliser d'un coup, exécuter le SQL ci-dessous (PostgreSQL et MySQL) ; il ne touche que les comptes OAuth2 (`provider` autre que `LOCAL`) et peut être rejoué. |
+
+Table `auth_user_roles` : colonnes `auth_user_id` et `roles`, paire unique.
+
+<!-- sql:normalise-oauth2-roles -->
+```sql
+-- Ajouter ROLE_USER aux comptes OAuth2 qui ont USER (sans doublon)
+INSERT INTO auth_user_roles (auth_user_id, roles)
+SELECT r.auth_user_id, 'ROLE_USER'
+FROM auth_user_roles r
+JOIN auth_users u ON u.id = r.auth_user_id
+WHERE r.roles = 'USER' AND u.provider <> 'LOCAL'
+  AND NOT EXISTS (SELECT 1 FROM auth_user_roles x
+                  WHERE x.auth_user_id = r.auth_user_id AND x.roles = 'ROLE_USER');
+-- Puis retirer USER de ces comptes
+DELETE FROM auth_user_roles
+WHERE roles = 'USER'
+  AND auth_user_id IN (SELECT id FROM auth_users WHERE provider <> 'LOCAL');
+```
 
 ## API Java
 

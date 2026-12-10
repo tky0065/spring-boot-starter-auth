@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.util.StringUtils;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -26,6 +27,12 @@ import java.util.Set;
  */
 @Slf4j
 final class OAuth2AccountResolver {
+
+    /** Rôle par défaut de tout nouveau compte, local ou OAuth2. */
+    static final String DEFAULT_ROLE = "ROLE_USER";
+
+    /** Rôle donné aux comptes OAuth2 avant la 2.0. */
+    private static final String LEGACY_ROLE = "USER";
 
     private final UserRepository userRepository;
 
@@ -101,7 +108,7 @@ final class OAuth2AccountResolver {
         user.setImageUrl(oAuth2UserInfo.getImageUrl());
         user.setEnabled(true);
         user.setEmailVerified(oAuth2UserInfo.isEmailVerified());
-        user.setRoles(Set.of("USER"));
+        user.setRoles(new HashSet<>(Set.of(DEFAULT_ROLE)));
 
         return userRepository.save(user);
     }
@@ -111,9 +118,24 @@ final class OAuth2AccountResolver {
             // Comptes OAuth2 créés en 1.x sans identifiant : leurs access tokens n'auraient pas de sujet.
             user.setUsername(availableUsername(user.getEmail()));
         }
+        normaliseLegacyRole(user);
         user.setName(oAuth2UserInfo.getName());
         user.setImageUrl(oAuth2UserInfo.getImageUrl());
         return userRepository.save(user);
+    }
+
+    /**
+     * Comptes OAuth2 créés avant la 2.0 avec le rôle {@code USER} (sans préfixe) : remplacé par {@code ROLE_USER},
+     * le rôle des comptes locaux, pour que {@code hasRole("USER")} vaille quelle que soit l'origine du compte.
+     * Les autres rôles ne sont pas touchés.
+     */
+    private static void normaliseLegacyRole(AuthUser user) {
+        if (user.getRoles().contains(LEGACY_ROLE)) {
+            Set<String> roles = new HashSet<>(user.getRoles());
+            roles.remove(LEGACY_ROLE);
+            roles.add(DEFAULT_ROLE);
+            user.setRoles(roles);
+        }
     }
 
     /**
