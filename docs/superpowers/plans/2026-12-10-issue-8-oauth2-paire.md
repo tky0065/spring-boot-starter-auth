@@ -45,6 +45,29 @@ Branche : `issue-8-oauth2-paire` (base `master` f7f5e39).
 3. Implémentation : handler, bean factory (ajout `RefreshTokenService`), garde dans `SecurityConfig`, id GitHub.
 4. Vérification : `mvn clean verify` (JDK 25).
 
+## Revue indépendante (Claude Sonnet, sur 8f16a9b) — corrections
+
+- Compte désactivé ou verrouillé : refusé dans `CustomOAuth2UserService` (verrouillage échu levé via
+  `IAuthService.unlockWhenTimeExpired`, comme le login) et de nouveau dans le gestionnaire de succès, avant toute
+  émission ; refus via le gestionnaire d'échec, message générique, aucune lignée.
+- E-mail déjà utilisé comme `username` d'un autre compte (nouveau compte ou rattrapage 1.x) : refus, pas de liaison.
+- Google : `email_verified` doit valoir `true`. `prePersist` ne force `emailVerified=false` que pour `LOCAL`
+  (inscription locale inchangée) ; GitHub n'atteste pas l'e-mail (`false`).
+- WARN au démarrage pour `success-url` / `authorized-redirect-uris` en `http` hors boucle locale. Livraison
+  inchangée (compatibilité 1.x) ; le README (#9) doit le documenter.
+- Limite `redirect_uri` : lu seulement sur le callback, qui ne porte que `code`/`state` ; rien ne le mémorise à
+  `/oauth2/authorize`, donc en pratique toujours `success-url`. Pas de nouvelle fonctionnalité ; noté en Javadoc
+  pour #9.
+- `redirect_uri` : schéma http(s), hôte, port normalisés ; refus de fragment, identifiants, antislash, `..`
+  (même `%2e`). Refus via gestionnaire d'échec (plus de 500). Entrée de `authorized-redirect-uris` invalide :
+  échec clair au démarrage.
+- Contrôle du `ClientRegistrationRepository` par `stream().findAny()`.
+- Recherche du compte par e-mail insensible à la casse (`findByEmailIgnoreCase`).
+- Gestionnaire d'échec : URL encodée (le message contenait des espaces).
+- Après #7 : un `AccessTokenIssuanceException` (customizer) part au gestionnaire d'échec ; l'access token est
+  émis avant `open()`, donc aucune lignée.
+
 ## Preuves
 
 `mvn clean verify` (JDK 25) : 60 tests, 0 échec (47 avant + 13 : `OAuth2LoginTest` 10, `OAuth2StartupTest` 3).
+Après revue et fusion de #6 et #7 : 109 tests, 0 échec (`OAuth2LoginTest` 23, `OAuth2StartupTest` 5).

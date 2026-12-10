@@ -2,6 +2,7 @@ package com.enokdev.spring_boot_starter_auth.oauth2;
 
 import com.enokdev.spring_boot_starter_auth.config.OAuth2Properties;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import com.enokdev.spring_boot_starter_auth.services.JwtService;
 import com.enokdev.spring_boot_starter_auth.services.RefreshTokenService;
 import jakarta.servlet.ServletException;
@@ -38,7 +39,8 @@ import java.util.Optional;
  * {@code authorized-redirect-uris} (même schéma, hôte et port ; chemin identique ou sous-chemin ; ni fragment,
  * ni segment {@code ..}) ; sans liste configurée, il est refusé.
  * <p>
- * Tout refus (redirection non autorisée, compte désactivé ou verrouillé) passe par le gestionnaire d'échec, sans
+ * Tout refus (redirection non autorisée, compte désactivé ou verrouillé, échec d'émission de l'access token
+ * par un {@code JwtClaimsCustomizer}) passe par le gestionnaire d'échec, sans
  * émettre de token.
  */
 @Slf4j
@@ -84,7 +86,14 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             return;
         }
 
-        String targetUrl = tokenRedirect(redirectUri != null ? redirectUri : oAuth2Properties.getSuccessUrl(), user);
+        String targetUrl;
+        try {
+            targetUrl = tokenRedirect(redirectUri != null ? redirectUri : oAuth2Properties.getSuccessUrl(), user);
+        } catch (AccessTokenIssuanceException e) {
+            log.error("OAuth2 login: access token issuance failed for user {}", user.getId(), e);
+            refuse(request, response, "access token issuance failed");
+            return;
+        }
 
         if (response.isCommitted()) {
             logger.debug("Response has already been committed. Unable to redirect");
@@ -96,6 +105,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
     }
 
     private String tokenRedirect(String targetUrl, AuthUser user) {
+        // Access token d'abord : si un JwtClaimsCustomizer échoue, aucune lignée n'est ouverte.
         String accessToken = jwtService.generateToken(user);
         RefreshTokenService.IssuedRefreshToken refreshToken = refreshTokenService.open(user);
         return UriComponentsBuilder.fromUriString(targetUrl)

@@ -3,18 +3,22 @@ package com.example.host;
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.config.OAuth2Properties;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.AccessTokenIssuanceException;
 import com.enokdev.spring_boot_starter_auth.oauth2.AuthProvider;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2UserPrincipal;
 import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
+import com.enokdev.spring_boot_starter_auth.services.JwtService;
+import com.enokdev.spring_boot_starter_auth.services.RefreshTokenService;
 import com.jayway.jsonpath.JsonPath;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -96,6 +100,12 @@ class OAuth2LoginTest {
 
     @Autowired
     IAuthService authService;
+
+    @Autowired
+    RefreshTokenService refreshTokenService;
+
+    @Autowired
+    OAuth2Properties oAuth2Properties;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -228,6 +238,22 @@ class OAuth2LoginTest {
                 new OAuth2AuthenticationToken(principal(user), Set.of(), "google"));
 
         assertRefused(response);
+    }
+
+    @Test
+    void accessTokenIssuanceFailureGoesToFailureUrlWithoutOpeningALineage() throws Exception {
+        JwtService failingJwtService = Mockito.mock(JwtService.class);
+        Mockito.when(failingJwtService.generateToken(Mockito.any()))
+                .thenThrow(new AccessTokenIssuanceException("customizer failed"));
+        OAuth2AuthenticationSuccessHandler handler = new OAuth2AuthenticationSuccessHandler(failingJwtService,
+                refreshTokenService, oAuth2Properties, failureHandler);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(new MockHttpServletRequest("GET", "/oauth2/callback/google"), response,
+                new OAuth2AuthenticationToken(principal(user), Set.of(), "google"));
+
+        assertRefused(response);
+        assertThat(refreshTokenCount()).isZero();
     }
 
     @Test
