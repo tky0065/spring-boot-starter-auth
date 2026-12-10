@@ -3,13 +3,11 @@ package com.enokdev.spring_boot_starter_auth.config;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 /**
  * Configuration des propriétés d'authentification pour Spring Boot Starter Auth
  */
 @Data
-@Component
 @ConfigurationProperties(prefix = "spring-boot-starter-auth")
 public class AuthProperties {
     /**
@@ -28,10 +26,10 @@ public class AuthProperties {
     @Data
     public static class Jwt {
         /**
-         * Clé secrète pour la signature des tokens JWT
-         * Doit être suffisamment longue et complexe pour garantir la sécurité
+         * Clé secrète (HMAC) pour la signature des tokens JWT, lue comme une chaîne UTF-8.
+         * Obligatoire, sans valeur par défaut : au moins 32 octets (256 bits), sinon le démarrage échoue.
          */
-        private String secret = "defaultSecretKey404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+        private String secret;
 
         /**
          * Durée de validité du token JWT en millisecondes

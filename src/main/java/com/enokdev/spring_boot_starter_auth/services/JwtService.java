@@ -3,13 +3,13 @@ package com.enokdev.spring_boot_starter_auth.services;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
-import org.springframework.beans.factory.annotation.Value;
+import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,40 +18,44 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
-    @Value("${auth.jwt.secret}")
-    private String secretKey;
+    static final String SECRET_PROPERTY = "spring-boot-starter-auth.jwt.secret";
+    private static final int MIN_SECRET_BYTES = 32;
 
-    @Value("${auth.jwt.expiration}")
-    private long jwtExpiration;
+    private final SecretKey signingKey;
+    private final long jwtExpiration;
 
+    public JwtService(AuthProperties authProperties) {
+        this.signingKey = signingKey(authProperties.getJwt().getSecret());
+        this.jwtExpiration = authProperties.getJwt().getExpiration();
+    }
 
+    private static SecretKey signingKey(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(SECRET_PROPERTY + " must be set (at least 256 bits / 32 bytes)");
+        }
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(SECRET_PROPERTY + " must be at least 256 bits (32 bytes), got "
+                    + bytes.length * 8 + " bits");
+        }
+        return Keys.hmacShaKeyFor(bytes);
+    }
 
     public String generateToken(AuthUser user) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("roles", user.getRoles());
+        long now = System.currentTimeMillis();
         return Jwts
                 .builder()
                 .claims()
                 .add(claims)
                 .subject(user.getUsername())
                 .issuer("DCB")
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis()+ 60*10*1000))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + jwtExpiration))
                 .and()
-                .signWith(generateKey())
+                .signWith(signingKey)
                 .compact();
-    }
-
-    private SecretKey generateKey() {
-        byte[] decode
-                = Decoders.BASE64.decode(getSecretKey());
-
-        return Keys.hmacShaKeyFor(decode);
-    }
-
-
-    public String getSecretKey() {
-        return secretKey = "RqxPOuVfHoBA8Uq40MhJvfY6qEHOOWWvg6N9W9vt23s=";
     }
 
     public String extractUserName(String token) {
@@ -66,7 +70,7 @@ public class JwtService {
     private Claims extractClaims(String token) {
         return Jwts
                 .parser()
-                .verifyWith(generateKey())
+                .verifyWith(signingKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
