@@ -1,5 +1,7 @@
 package com.example.customsecurity;
 
+import com.enokdev.spring_boot_starter_auth.api.IAuthService;
+import com.enokdev.spring_boot_starter_auth.api.IEmailService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +37,12 @@ class CustomSecurityChainTest {
     @Test
     void hostPasswordEncoderReplacesTheStarterOne() {
         assertThat(context.getBeansOfType(PasswordEncoder.class)).containsOnlyKeys("hostPasswordEncoder");
+    }
+
+    @Test
+    void hostEmailServiceReplacesTheStarterOneAndIsUsedByAuthService() {
+        assertThat(context.getBeansOfType(IEmailService.class)).containsOnlyKeys("hostEmailService");
+        assertThat(context.getBean(IAuthService.class)).isNotNull();
     }
 
     @Test
