@@ -174,7 +174,7 @@ class LoginFailureStatusTest {
         });
     }
 
-    /** {@code AuthUser.prePersist} force l'état à l'insertion : l'état du compte est modifié après coup. */
+    /** {@code AuthUser.prePersist} initialise le verrouillage à l'insertion : l'état du compte est modifié après coup. */
     private void update(java.util.function.Consumer<AuthUser> change) {
         AuthUser user = userRepository.findByUsername("alice").orElseThrow();
         change.accept(user);

@@ -54,7 +54,12 @@ public class AuthUser {
     @Column(nullable = true)
     private String imageUrl; // Ajout pour OAuth2
 
-    private boolean emailVerified = false; // Ajout pour OAuth2
+    /**
+     * E-mail confirmé : par le lien de confirmation pour un compte local, attesté par le fournisseur pour un compte
+     * OAuth2. Exigé au login et au refresh des comptes locaux si
+     * {@code registration.require-email-verification} vaut {@code true}.
+     */
+    private boolean emailVerified = false;
 
     @Enumerated(EnumType.STRING)
     private AuthProvider provider = AuthProvider.LOCAL; // Ajout pour OAuth2
@@ -63,7 +68,8 @@ public class AuthUser {
 
     private LocalDateTime createdAt;
     private LocalDateTime lastLogin;
-    private boolean enabled = false;
+    /** Interrupteur administrateur : un compte désactivé ne se connecte pas. Vrai à la création. */
+    private boolean enabled = true;
     private boolean accountNonLocked = true;
 
     private int failedAttempts = 0;
@@ -82,23 +88,24 @@ public class AuthUser {
     @ElementCollection(fetch = FetchType.EAGER)
     private Set<String> roles = new HashSet<>();
 
+    /** Compte local (mot de passe), y compris un compte 1.x sans fournisseur enregistré. */
+    public boolean isLocal() {
+        return this.provider == null || this.provider == AuthProvider.LOCAL;
+    }
+
     public boolean isLocked() {
         return !this.isAccountNonLocked();
     }
 
     @PrePersist
     public void prePersist() {
-        // Garantit que les valeurs obligatoires sont initialisées avant la persistance
+        // Garantit que les valeurs obligatoires sont initialisées avant la persistance. `enabled` et
+        // `emailVerified` restent ceux décidés par le service (inscription, OAuth2) ou l'application hôte.
         this.accountNonLocked = true;
-        this.enabled = true;
         this.failedAttempts = 0;
         // Un compte créé par OAuth2 garde son fournisseur ; sinon il passerait pour un compte local.
         if (this.provider == null) {
             this.provider = AuthProvider.LOCAL;
-        }
-        // Un compte local confirme son e-mail ; un compte OAuth2 garde l'attestation de son fournisseur.
-        if (this.provider == AuthProvider.LOCAL) {
-            this.emailVerified = false;
         }
         this.providerId = providerId != null ? providerId : "";
 

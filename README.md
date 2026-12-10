@@ -72,7 +72,7 @@ Sans `spring-boot-starter-auth.jwt.secret`, ou avec un secret de moins de 32 oct
 Ensuite :
 
 ```bash
-# connexion : renvoie l'access token et le refresh token
+# connexion (compte inscrit dont l'e-mail est confirmé) : renvoie l'access token et le refresh token
 curl -X POST http://localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username": "alice", "password": "Correct-password1"}'
@@ -92,6 +92,7 @@ curl http://localhost:8080/api/auth/current-user -H "Authorization: Bearer $ACCE
 | `spring-boot-starter-auth.jwt.refresh-token-ttl` | `7d` | Durée de validité d'un refresh token, comptée depuis son émission (login ou rotation). |
 | `spring-boot-starter-auth.security.public-paths` | vide | Motifs de chemins ajoutés aux [chemins publics](#chemins-publics) du starter (ex. `/api/public/**`). |
 | `spring-boot-starter-auth.registration.enabled` | `true` | Active l'[inscription libre](#inscription-libre). |
+| `spring-boot-starter-auth.registration.require-email-verification` | `true` | Exige la [confirmation de l'e-mail](#confirmation-de-le-mail) avant le login et le refresh d'un compte local. |
 | `spring-boot-starter-auth.oauth2.enabled` | `false` | Active la [connexion OAuth2](#oauth2). |
 | `spring-boot-starter-auth.oauth2.success-url` | `/` | URL vers laquelle le navigateur est redirigé, avec les tokens, après une connexion OAuth2 réussie. |
 | `spring-boot-starter-auth.oauth2.failure-url` | `/login?error=true` | URL de redirection après un échec OAuth2 (un paramètre `error` y est ajouté). |
@@ -132,12 +133,12 @@ Ces valeurs ne sont pas configurables en 2.0 :
 
 | Méthode et chemin | Accès | Entrée | Réponses |
 |---|---|---|---|
-| `POST /api/auth/register` | public si l'inscription est activée | JSON `username`, `email`, `password` (6 caractères min.), `firstName`, `lastName` | 200 : `token` (access token seul), `type`, `username`, `roles`, `email`, `firstName`, `lastName` ; 400 : e-mail déjà inscrit ou corps invalide ; 403 : inscription désactivée |
+| `POST /api/auth/register` | public si l'inscription est activée | JSON `username`, `email`, `password` (6 caractères min.), `firstName`, `lastName` | 200 : `type`, `username`, `roles`, `email`, `firstName`, `lastName`, plus `token` (access token seul) uniquement si la [confirmation de l'e-mail](#confirmation-de-le-mail) n'est pas exigée ; 400 : e-mail déjà inscrit ou corps invalide ; 403 : inscription désactivée |
 | `POST /api/auth/login` | public | JSON `username`, `password` | 200 : paire de tokens ; 401, 403, 500 : voir [Échecs du login](#échecs-du-login) ; 400 : corps invalide |
 | `POST /api/auth/refresh` | public | JSON `refreshToken` | 200 : nouvelle paire ; 401 : refresh token refusé |
 | `POST /api/auth/logout` | access token | JSON `refreshToken` | 200 ; 400 : corps absent ; 401 : sans access token |
 | `GET /api/auth/current-user` | access token | — | 200 : `id`, `username`, `email`, `roles`, `firstName`, `lastName`, `enabled`, `accountNonLocked`, `lastLogin` |
-| `GET /api/auth/confirm-email?token=…` | public | paramètre `token` | 200 (texte) ; 400 : token inconnu |
+| `GET /api/auth/confirm-email?token=…` | public | paramètre `token` | 200 (texte), e-mail confirmé ; 400 : token inconnu ou déjà utilisé |
 | `POST /api/auth/forgot-password?email=…` | public | paramètre `email` | 200 (texte), e-mail envoyé ; 400 : e-mail inconnu |
 | `POST /api/auth/reset-password?token=…&newPassword=…` | public | paramètres `token`, `newPassword` | 200 (texte), toutes les sessions révoquées ; 400 : token inconnu ou expiré |
 | `PUT /api/auth/{userId}/profile` | access token, propriétaire | JSON `firstName`, `lastName` (les autres champs sont ignorés) | 200 : `id`, `email`, `firstName`, `lastName`, `enabled`, `createdAt`, `lastLogin` ; 403 |
@@ -170,6 +171,18 @@ La liste effective est aussi disponible en Java : `SecurityConfig.publicPaths(au
 
 Cette propriété ne concerne que l'inscription libre : si OAuth2 est activé, la première connexion via Google ou GitHub crée toujours le compte.
 
+### Confirmation de l'e-mail
+
+Par défaut (`spring-boot-starter-auth.registration.require-email-verification=true`), un compte local doit confirmer son e-mail avant de se connecter :
+
+1. `POST /api/auth/register` crée le compte (actif, e-mail non confirmé) et envoie le lien `{app.base-url}/api/auth/confirm-email?token=…`. La réponse ne contient **pas** d'access token.
+2. Tant que l'e-mail n'est pas confirmé, le login répond **403** `Email not verified. Please check your email.` (seulement avec le bon mot de passe, sinon 401), et le refresh **401**.
+3. `GET /api/auth/confirm-email?token=…` confirme l'e-mail (le token ne sert qu'une fois et n'expire pas) ; le login fonctionne ensuite.
+
+Avec `require-email-verification=false`, un compte est utilisable dès son inscription et l'inscription renvoie un access token (comportement 1.x). La règle ne concerne que les comptes locaux : les comptes OAuth2 (Google, GitHub) n'ont pas de confirmation à faire.
+
+Le champ `enabled` d'un utilisateur reste distinct : c'est l'interrupteur de votre administration (vrai à l'inscription). Confirmer l'e-mail ne réactive pas un compte désactivé.
+
 ## Access token et refresh token
 
 Le login renvoie une paire :
@@ -197,7 +210,7 @@ Règles (ADR-0001) :
 - **Lignée** : chaque login (ou connexion OAuth2) ouvre une lignée, c'est-à-dire une session sur un appareil. Deux logins donnent deux lignées indépendantes.
 - **Rotation** : `POST /api/auth/refresh` avec `{"refreshToken": "…"}` renvoie une nouvelle paire et rend l'ancien refresh token inutilisable. Le nouveau refresh token vaut de nouveau `refresh-token-ttl` : une lignée utilisée régulièrement n'a pas de durée de vie maximale.
 - **Réutilisation** : présenter un refresh token déjà utilisé répond 401 et **révoque toute la lignée** ; le dernier refresh token de la lignée est alors refusé lui aussi. Deux refresh simultanés du même token comptent comme une réutilisation : remplacez toujours le refresh token stocké par celui de la réponse et sérialisez les refresh côté client.
-- **Refus** (401) : refresh token inconnu, expiré, révoqué ou réutilisé, ou utilisateur désactivé ou verrouillé. Dans ce dernier cas, le refresh token n'est ni consommé ni révoqué : la session reprend si le compte est réactivé avant son expiration.
+- **Refus** (401) : refresh token inconnu, expiré, révoqué ou réutilisé, ou utilisateur désactivé, verrouillé ou (compte local) dont l'e-mail n'est pas confirmé alors que la confirmation est exigée. Dans ce dernier cas, le refresh token n'est ni consommé ni révoqué : la session reprend si le compte est réactivé avant son expiration.
 - **Logout** : `POST /api/auth/logout` avec l'access token et `{"refreshToken": "…"}` révoque la lignée de ce refresh token. Les autres lignées de l'utilisateur restent valides. Un refresh token inconnu ou appartenant à un autre utilisateur ne révoque rien (200).
 - **Réinitialisation du mot de passe** : révoque toutes les lignées de l'utilisateur.
 - **Access token** : il n'est jamais révoqué (pas de liste noire). Après un logout, une révocation ou la désactivation du compte, un access token déjà émis reste accepté jusqu'à son expiration (15 min par défaut).
@@ -209,9 +222,10 @@ Règles (ADR-0001) :
 | Mauvais mot de passe ou utilisateur inconnu | **401** | `Invalid username or password` (identique dans les deux cas) |
 | Compte inactif, mot de passe correct | **403** | `Account is not activated. Please check your email.` |
 | Compte verrouillé, mot de passe correct | **403** | `Account is locked. Please contact support.` |
+| E-mail non confirmé (compte local, [confirmation exigée](#confirmation-de-le-mail)), mot de passe correct | **403** | `Email not verified. Please check your email.` |
 | Erreur inattendue (dont l'échec d'un `JwtClaimsCustomizer`) | **500** | message générique |
 
-Un compte inactif ou verrouillé n'est signalé qu'avec le bon mot de passe : la réponse ne révèle ni l'existence ni l'état d'un compte. Chaque tentative sur un compte existant est enregistrée dans l'historique de connexion, avec un motif d'échec (`BAD_CREDENTIALS`, `ACCOUNT_DISABLED`, `ACCOUNT_LOCKED`). Trois mauvais mots de passe consécutifs sur un compte actif le verrouillent pour 24 h et envoient un e-mail d'alerte ; un verrouillage échu est levé à la tentative suivante.
+Un compte inactif, verrouillé ou non confirmé n'est signalé qu'avec le bon mot de passe : la réponse ne révèle ni l'existence ni l'état d'un compte. Chaque tentative sur un compte existant est enregistrée dans l'historique de connexion, avec un motif d'échec (`BAD_CREDENTIALS`, `ACCOUNT_DISABLED`, `ACCOUNT_LOCKED`, `EMAIL_NOT_VERIFIED`). Trois mauvais mots de passe consécutifs sur un compte actif le verrouillent pour 24 h et envoient un e-mail d'alerte ; un verrouillage échu est levé à la tentative suivante.
 
 ## Données de l'utilisateur
 
@@ -219,7 +233,7 @@ Un compte inactif ou verrouillé n'est signalé qu'avec le bon mot de passe : la
 
 ## Comptes et e-mails
 
-- **Inscription** : le compte reçoit le rôle `ROLE_USER` ; un e-mail de confirmation est envoyé avec le lien `{app.base-url}/api/auth/confirm-email?token=…`. Comme en 1.x, le compte est actif dès sa création : la confirmation de l'e-mail n'est pas exigée pour se connecter.
+- **Inscription** : le compte reçoit le rôle `ROLE_USER` ; un e-mail de confirmation est envoyé avec le lien `{app.base-url}/api/auth/confirm-email?token=…`. Par défaut, le compte ne peut se connecter qu'après avoir confirmé son e-mail (voir [Confirmation de l'e-mail](#confirmation-de-le-mail)).
 - **Mot de passe oublié** : `POST /api/auth/forgot-password?email=…` envoie un e-mail contenant le lien `{app.base-url}/api/auth/reset-password?token=…` et le token lui-même. L'endpoint de réinitialisation attend un `POST` avec `token` et `newPassword` : faites pointer `app.base-url` vers une page de votre frontend qui collecte le nouveau mot de passe et appelle l'API, ou remplacez `IEmailService`.
   **Attention** : `token` et `newPassword` sont des paramètres de requête, donc le nouveau mot de passe apparaît dans l'URL. Il peut se retrouver dans les journaux d'accès du serveur, d'un proxy inverse ou d'un équilibreur de charge. Configurez ces composants pour ne pas journaliser la chaîne de requête de `/api/auth/reset-password` (ni celle de `/api/auth/confirm-email`, qui porte un token).
 - **Verrouillage** : un e-mail d'alerte cite `app.support.email`.

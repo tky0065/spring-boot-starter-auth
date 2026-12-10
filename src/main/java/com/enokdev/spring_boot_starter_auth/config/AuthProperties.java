@@ -47,6 +47,14 @@ public class AuthProperties {
          * via un fournisseur OAuth2 crée toujours le compte.
          */
         private boolean enabled = true;
+
+        /**
+         * Exige la confirmation de l'e-mail avant le login et le refresh d'un compte local (défaut {@code true}).
+         * Tant que l'e-mail n'est pas confirmé, le login répond 403 (seulement avec le bon mot de passe), le
+         * refresh 401, et l'inscription ne renvoie pas d'access token. À {@code false}, un compte est utilisable dès
+         * son inscription (comportement 1.x). Les comptes OAuth2 ne sont pas concernés.
+         */
+        private boolean requireEmailVerification = true;
     }
 
     /**
