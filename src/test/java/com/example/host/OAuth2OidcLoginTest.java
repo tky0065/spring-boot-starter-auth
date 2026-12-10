@@ -120,6 +120,9 @@ class OAuth2OidcLoginTest {
     }
 
     @Test
+    // Test de câblage volontairement « smoke » : il lit des internes de Spring Security par
+    // réflexion (seule preuve que .oidcUserService(...) est branché). À adapter si une montée
+    // de version de Spring Security renomme ces champs.
     void loginFilterUsesTheStarterOidcUserService() {
         OAuth2LoginAuthenticationFilter filter = filterChainProxy.getFilterChains().stream()
                 .flatMap(chain -> chain.getFilters().stream())
