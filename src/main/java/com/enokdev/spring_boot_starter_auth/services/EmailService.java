@@ -44,7 +44,7 @@ public class EmailService implements IEmailService {
     @Override
     public void sendConfirmationEmail(String to, String token) {
         try {
-            String confirmationUrl = baseUrl + "/api/auth/confirm-email?token=" + token;
+            String confirmationUrl = baseUrl() + "/api/auth/confirm-email?token=" + token;
 
             Context context = new Context();
             context.setVariable("confirmationUrl", confirmationUrl);
@@ -52,7 +52,7 @@ public class EmailService implements IEmailService {
             String content = templateEngine.process("confirmation-email", context);
             sendHtmlEmail(to, "Confirm your email", content);
 
-            log.info("Confirmation email sent to: {} with URL: {}", to, confirmationUrl);
+            log.info("Confirmation email sent to: {}", to); // jamais l'URL : elle contient le token
         } catch (Exception e) {
             log.error("Failed to send confirmation email to: {}", to, e);
             throw new EmailSendException("Failed to send confirmation email", e);
@@ -72,7 +72,7 @@ public class EmailService implements IEmailService {
             String content = templateEngine.process("reset-password-email", context);
             sendHtmlEmail(to, "Reset your password", content);
 
-            log.info("Password reset email sent to: {} with URL: {}", to, resetUrl);
+            log.info("Password reset email sent to: {}", to); // jamais l'URL : elle contient le token
         } catch (Exception e) {
             log.error("Failed to send password reset email to: {}", to, e);
             throw new EmailSendException("Failed to send password reset email", e);
@@ -105,10 +105,15 @@ public class EmailService implements IEmailService {
      * {@code /api/auth/reset-password} n'accepte que POST. Le token est encodé comme variable d'URI (y compris
      * {@code +}, {@code &}, {@code =}).
      */
+    /** {@code app.base-url} sans {@code /} final, pour ne pas produire {@code //} dans les liens. */
+    private String baseUrl() {
+        return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    }
+
     private String resetUrl(String token) {
         String page = authProperties.getEmail().getResetPasswordUrl();
         if (!StringUtils.hasText(page)) {
-            page = baseUrl + "/reset-password";
+            page = baseUrl() + "/reset-password";
         }
         return UriComponentsBuilder.fromUriString(page)
                 .queryParam("token", "{token}")

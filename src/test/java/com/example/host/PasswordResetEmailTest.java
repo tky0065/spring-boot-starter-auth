@@ -8,6 +8,9 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -82,6 +85,23 @@ class PasswordResetEmailTest {
         @Test
         void linksToTheResetPageUnderTheBaseUrl() throws Exception {
             assertThat(resetLink("3f1c-token")).isEqualTo("http://localhost:8080/reset-password?token=3f1c-token");
+        }
+    }
+
+    @Nested
+    @SpringBootTest(properties = "app.base-url=https://api.example.com/")
+    @ExtendWith(OutputCaptureExtension.class)
+    class BaseUrlWithTrailingSlash extends Base {
+
+        @Test
+        void noDoubleSlashAndTheTokenNeverReachesTheLogs(CapturedOutput output) throws Exception {
+            assertThat(resetLink("secret-reset-token-42"))
+                    .isEqualTo("https://api.example.com/reset-password?token=secret-reset-token-42");
+            emailService.sendConfirmationEmail("dave@example.com", "secret-confirm-token-42");
+
+            assertThat(output.getAll())
+                    .doesNotContain("secret-reset-token-42")
+                    .doesNotContain("secret-confirm-token-42");
         }
     }
 
