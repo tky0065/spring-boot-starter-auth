@@ -1,6 +1,7 @@
 package com.enokdev.spring_boot_starter_auth.config;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
@@ -14,7 +15,7 @@ import java.util.List;
  * Configuration CORS pour permettre les requêtes cross-origin
  * vers les endpoints d'authentification.
  */
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class CorsConfig {
 
     @Value("${spring-boot-starter-auth.cors.allowed-origins:*}")
@@ -36,6 +37,7 @@ public class CorsConfig {
     private long maxAge;
 
     @Bean
+    @ConditionalOnMissingBean(CorsFilter.class)
     public CorsFilter corsFilter() {
         CorsConfiguration configuration = new CorsConfiguration();
 

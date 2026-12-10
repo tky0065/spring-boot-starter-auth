@@ -1,6 +1,7 @@
 package com.enokdev.spring_boot_starter_auth.services;
 
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
+import com.enokdev.spring_boot_starter_auth.api.IEmailService;
 import com.enokdev.spring_boot_starter_auth.config.IPUtils;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
@@ -25,7 +26,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -35,7 +35,6 @@ import java.util.UUID;
 
 
 // Implémentation
-@Service
 @Slf4j
 public class AuthService implements IAuthService {
 
@@ -47,12 +46,12 @@ public class AuthService implements IAuthService {
     private final AuthenticationManager authenticationManager;
 
     private  final LoginHistoryRepository loginHistoryRepository;
-    private final EmailService emailService;
+    private final IEmailService emailService;
 
 
     private  final IPUtils ipUtils;
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, EmailService emailService, IPUtils ipUtils
+                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, IEmailService emailService, IPUtils ipUtils
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
