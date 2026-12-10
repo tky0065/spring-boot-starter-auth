@@ -4,6 +4,7 @@ import com.enokdev.spring_boot_starter_auth.dtos.AuthResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.ErrorResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginHistoryResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
+import com.enokdev.spring_boot_starter_auth.dtos.RefreshTokenRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.RegisterRequest;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthUserDTO;
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
@@ -11,6 +12,7 @@ import com.enokdev.spring_boot_starter_auth.dtos.UserProfileUpdateDto;
 import com.enokdev.spring_boot_starter_auth.dtos.UserResponse;
 import com.enokdev.spring_boot_starter_auth.entities.LoginHistory;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
+import com.enokdev.spring_boot_starter_auth.exeption.InvalidTokenException;
 import com.enokdev.spring_boot_starter_auth.exeption.UserNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,6 +82,18 @@ public class AuthController {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new ErrorResponse("An error occurred during login"));
+        }
+    }
+
+    @PostMapping("/refresh")
+    @Operation(summary = "Rotation du refresh token : nouvelle paire access token + refresh token")
+    public ResponseEntity<?> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        try {
+            return ResponseEntity.ok(authService.refresh(request.getRefreshToken()));
+        } catch (InvalidTokenException e) {
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body(new ErrorResponse(e.getMessage()));
         }
     }
 

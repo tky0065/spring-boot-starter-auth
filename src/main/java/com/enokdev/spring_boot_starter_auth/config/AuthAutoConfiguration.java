@@ -10,6 +10,7 @@ import com.enokdev.spring_boot_starter_auth.repositories.UserRepository;
 import com.enokdev.spring_boot_starter_auth.services.AuthService;
 import com.enokdev.spring_boot_starter_auth.services.EmailService;
 import com.enokdev.spring_boot_starter_auth.services.JwtService;
+import com.enokdev.spring_boot_starter_auth.services.RefreshTokenService;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
@@ -43,6 +44,7 @@ import org.springframework.core.type.AnnotationMetadata;
         SwaggerConfig.class,
         IPUtils.class,
         JwtService.class,
+        RefreshTokenService.class,
         EmailService.class,
         AuthService.class,
         AuthController.class,

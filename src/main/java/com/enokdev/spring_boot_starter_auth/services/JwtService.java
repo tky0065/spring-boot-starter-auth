@@ -10,6 +10,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.time.Duration;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -19,11 +20,11 @@ import java.util.function.Function;
 public class JwtService {
 
     private final SecretKey signingKey;
-    private final long jwtExpiration;
+    private final Duration accessTokenTtl;
 
     public JwtService(AuthProperties authProperties) {
         this.signingKey = Keys.hmacShaKeyFor(JwtSecret.requireValid(authProperties.getJwt().getSecret()));
-        this.jwtExpiration = authProperties.getJwt().getExpiration();
+        this.accessTokenTtl = authProperties.getJwt().getAccessTokenTtl();
     }
 
     public String generateToken(AuthUser user) {
@@ -37,7 +38,7 @@ public class JwtService {
                 .subject(user.getUsername())
                 .issuer("DCB")
                 .issuedAt(new Date(now))
-                .expiration(new Date(now + jwtExpiration))
+                .expiration(new Date(now + accessTokenTtl.toMillis()))
                 .and()
                 .signWith(signingKey)
                 .compact();

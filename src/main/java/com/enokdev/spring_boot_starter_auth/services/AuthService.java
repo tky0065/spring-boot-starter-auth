@@ -1,6 +1,7 @@
 package com.enokdev.spring_boot_starter_auth.services;
 
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
+import com.enokdev.spring_boot_starter_auth.config.AuthProperties;
 import com.enokdev.spring_boot_starter_auth.config.IPUtils;
 import com.enokdev.spring_boot_starter_auth.dtos.AuthResponse;
 import com.enokdev.spring_boot_starter_auth.dtos.LoginRequest;
@@ -51,8 +52,11 @@ public class AuthService implements IAuthService {
 
 
     private  final IPUtils ipUtils;
+    private final RefreshTokenService refreshTokenService;
+    private final AuthProperties authProperties;
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, EmailService emailService, IPUtils ipUtils
+                       JwtService jwtService, AuthenticationManager authenticationManager, LoginHistoryRepository loginHistoryRepository, EmailService emailService, IPUtils ipUtils,
+                       RefreshTokenService refreshTokenService, AuthProperties authProperties
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -61,6 +65,8 @@ public class AuthService implements IAuthService {
         this.loginHistoryRepository = loginHistoryRepository;
         this.emailService = emailService;
         this.ipUtils = ipUtils;
+        this.refreshTokenService = refreshTokenService;
+        this.authProperties = authProperties;
     }
 
 
@@ -109,18 +115,13 @@ public class AuthService implements IAuthService {
                 // Enregistrer la tentative de connexion réussie
                 recordLoginAttempt(user.getEmail(), true);
 
-                // Générer le token JWT
+                // Générer le token JWT et ouvrir une nouvelle lignée de refresh tokens
                 String token = jwtService.generateToken(user);
+                String refreshToken = refreshTokenService.open(user);
 
               //  log.info("Successful login for user: {}", request.getUsername());
 
-                return AuthResponse.builder()
-                        .token(token)
-                        .type("Bearer")
-                        .id(user.getId())
-                        .username(user.getUsername())
-                        .roles(user.getRoles())
-                        .build();
+                return tokenResponse(user, token, refreshToken);
 
             } catch (AuthenticationException e) {
 
@@ -139,6 +140,26 @@ public class AuthService implements IAuthService {
                     .message("Error during login process " + e.getMessage())
                     .build();
         }
+    }
+
+    @Override
+    public AuthResponse refresh(String refreshToken) {
+        RefreshTokenService.Rotation rotation = refreshTokenService.rotate(refreshToken);
+        AuthUser user = rotation.user();
+        return tokenResponse(user, jwtService.generateToken(user), rotation.refreshToken());
+    }
+
+    private AuthResponse tokenResponse(AuthUser user, String token, String refreshToken) {
+        return AuthResponse.builder()
+                .token(token)
+                .refreshToken(refreshToken)
+                .type("Bearer")
+                .expiresIn(authProperties.getJwt().getAccessTokenTtl().toSeconds())
+                .refreshExpiresIn(authProperties.getJwt().getRefreshTokenTtl().toSeconds())
+                .id(user.getId())
+                .username(user.getUsername())
+                .roles(user.getRoles())
+                .build();
     }
 
     @Override

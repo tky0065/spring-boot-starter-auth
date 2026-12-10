@@ -5,7 +5,8 @@ spring-boot-starter-auth:
   # Configuration JWT
   jwt:
     secret: VotreClefSecrete404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-    expiration: 86400000  # 24 heures en millisecondes
+    access-token-ttl: 15m  # access token, défaut 15 minutes
+    refresh-token-ttl: 7d  # refresh token, défaut 7 jours
 
   # Configuration OAuth2
   oauth2:

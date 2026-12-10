@@ -51,7 +51,8 @@ Le starter utilise un système de configuration unifié sous le préfixe `spring
 ```properties
 # Configuration JWT
 spring-boot-starter-auth.jwt.secret=VotreClefSecrete
-spring-boot-starter-auth.jwt.expiration=86400000  # 24 heures en millisecondes
+spring-boot-starter-auth.jwt.access-token-ttl=15m  # access token, défaut 15 minutes
+spring-boot-starter-auth.jwt.refresh-token-ttl=7d  # refresh token, défaut 7 jours
 
 # Configuration OAuth2
 spring-boot-starter-auth.oauth2.enabled=true

@@ -16,7 +16,10 @@ public class AuthResponse {
 
     private Long id;
     private String token;
+    private String refreshToken;
     private String type = "Bearer";
+    private Long expiresIn;
+    private Long refreshExpiresIn;
     private String email;
     private String firstName;
     private String lastName;

@@ -13,6 +13,7 @@ import java.util.List;
 public interface IAuthService {
     AuthResponse register(RegisterRequest request);
     AuthResponse login(LoginRequest request);
+    AuthResponse refresh(String refreshToken);
     AuthUserDTO getCurrentUser();
     void logout();
 
