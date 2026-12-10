@@ -9,6 +9,7 @@ En résumé, pour la plupart des applications hôtes :
 3. Définir `spring-boot-starter-auth.jwt.secret` (au moins 32 octets) et supprimer les propriétés retirées.
 4. Créer la table `refresh_tokens` et passer la clé étrangère de `login_history` en `ON DELETE CASCADE` (DDL plus bas), sauf si `ddl-auto` gère votre schéma.
 5. Côté client : envoyer l'access token sur les endpoints désormais protégés, conserver le refresh token, appeler `POST /api/auth/refresh` et envoyer le refresh token au logout, traiter les codes 401/403 du login.
+6. Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (plus aucune origine autorisée par défaut) et déclarer votre propre politique CORS pour vos routes.
 
 Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé de signature change) : les utilisateurs doivent se reconnecter une fois.
 
@@ -49,7 +50,8 @@ Après la mise à jour, tous les tokens émis par la 1.x sont invalides (la clé
 | `app.email.from`, `app.base-url`, `app.support.email` (obligatoires : `@Value` sans valeur par défaut) | facultatives, défauts `no-reply@localhost`, `http://localhost:8080`, `support@localhost` | Les définir dès que vous envoyez des e-mails. `app.base-url` valait `http://localhost:8082` en 1.x. |
 | `app.security.max-failed-attempts`, `app.security.lock-duration-hours` (documentées, jamais lues) | n'existent pas | Les retirer : le verrouillage reste fixé à 3 échecs et 24 h. |
 | `app.oauth2.default-redirect-uri` (fichier d'exemple 1.x, jamais lue) | n'existe pas | La retirer ; utiliser `spring-boot-starter-auth.oauth2.success-url`. |
-| `spring-boot-starter-auth.oauth2.*`, `spring-boot-starter-auth.swagger.*`, `spring-boot-starter-auth.cors.*` | inchangées (noms et défauts) | Voir les changements de comportement OAuth2 plus bas. |
+| `spring-boot-starter-auth.oauth2.*`, `spring-boot-starter-auth.swagger.*` | inchangées (noms et défauts) | Voir les changements de comportement OAuth2 plus bas. |
+| `spring-boot-starter-auth.cors.allowed-origins` (défaut `*`) | **aucun défaut** ; `*` refusé au démarrage avec `allow-credentials=true` | Voir « CORS » plus bas. Les autres `spring-boot-starter-auth.cors.*` gardent noms et défauts. |
 
 ## Endpoints protégés et chemins publics
 
@@ -106,6 +108,13 @@ Les échecs de connexion sont désormais enregistrés dans l'historique avec un 
 | Google : `email_verified` doit être vrai. GitHub : l'utilisateur doit avoir une adresse e-mail publique. Un compte désactivé ou verrouillé est refusé. | Prévenir les utilisateurs concernés. |
 | `oauth2.enabled=true` sans aucune `spring.security.oauth2.client.registration.*` fait échouer le démarrage avec un message explicite. | Déclarer au moins un fournisseur (Google ou GitHub ; Facebook et Twitter ne sont pas pris en charge). |
 | Un WARN est journalisé au démarrage pour toute URL de redirection en `http` hors boucle locale. | Passer en https. |
+
+## CORS
+
+| Changement | Action |
+|---|---|
+| Le configurateur Spring MVC `authStarterCorsConfigurer` (toute origine sur **toutes** les routes, `/**`) est supprimé : le starter n'impose plus de politique CORS aux routes de votre application, et sa chaîne de sécurité utilise la vôtre (bean `corsFilter`, `corsConfigurationSource` ou mappings CORS Spring MVC). | Si votre front appelait vos propres endpoints en cross-origin grâce au starter, déclarer votre politique CORS (par exemple un `WebMvcConfigurer` avec `addCorsMappings`). Un bean `authStarterCorsConfigurer` que vous déclariez pour le neutraliser est désormais inutile. |
+| Le `CorsFilter` du starter (bean `corsFilter`, `/api/**` et `/oauth2/**`, défaut `allowed-origins=*` avec credentials : toute origine reflétée avec credentials) est remplacé par le bean `authStarterCorsFilter`, limité à `/api/auth/**` et actif seulement si `spring-boot-starter-auth.cors.allowed-origins` est défini. Sans cette propriété, aucune origine n'est autorisée sur les endpoints du starter. | Lister les origines de vos fronts dans `spring-boot-starter-auth.cors.allowed-origins` (motifs acceptés, `https://*.example.com`). `*` n'est accepté qu'avec `spring-boot-starter-auth.cors.allow-credentials=false`, sinon le démarrage échoue. Pour remplacer la politique du starter, déclarer un bean nommé `authStarterCorsFilter` (un bean `CorsFilter` ne la remplace plus). |
 
 ## Base de données
 
