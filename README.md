@@ -240,7 +240,7 @@ Chaque bean du starter est déclaré `@ConditionalOnMissingBean` : déclarez un 
 | `RefreshTokenService` | émission, rotation et révocation des refresh tokens |
 | `JwtAuthFilter`, bean nommé `jwtAuthFilterRegistration` | filtre qui lit `Authorization: Bearer …` (et désactivation de son enregistrement comme filtre servlet global) |
 | `AuthController`, `RegistrationController`, `GlobalExceptionHandler` | contrôleurs et gestion des erreurs |
-| `CustomOAuth2UserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 |
+| `CustomOAuth2UserService`, `CustomOidcUserService`, `OAuth2AuthenticationSuccessHandler`, `OAuth2AuthenticationFailureHandler` | traitement OAuth2 et OpenID Connect |
 | `CorsFilter`, bean nommé `authStarterCorsConfigurer` | [CORS](#cors) |
 | `OpenAPI` | description OpenAPI |
 | `IPUtils` | adresse IP enregistrée dans l'historique |
@@ -297,12 +297,11 @@ spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
 
 spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
 spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
-spring.security.oauth2.client.registration.google.scope=email,profile
 spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 ```
 
 - Le flux commence sur `GET /oauth2/authorize/{google|github}` ; le fournisseur rappelle `/oauth2/callback/{google|github}`. Déclarez donc `redirect-uri={baseUrl}/oauth2/callback/{registrationId}` dans la registration et la même URL dans la console du fournisseur (l'URL par défaut de Spring Boot, `/login/oauth2/code/…`, n'est pas celle du starter).
-- **Google** : déclarez explicitement `scope=email,profile`, sans `openid`. Le scope par défaut de Spring Boot pour Google contient `openid`, ce qui fait passer la connexion par OpenID Connect, chemin que le starter ne traite pas. L'e-mail doit être vérifié chez Google (`email_verified`).
+- **Google** : les scopes par défaut de Spring Boot (`openid`, `profile`, `email`) conviennent ; inutile de déclarer `scope`. Avec `openid`, la connexion passe par OpenID Connect (`CustomOidcUserService`), sinon par OAuth2 (`CustomOAuth2UserService`) : mêmes règles et même paire de tokens dans les deux cas. L'e-mail doit être vérifié chez Google (claim `email_verified`).
 - **GitHub** : l'utilisateur doit avoir une adresse e-mail **publique** sur son profil, sinon la connexion est refusée.
 - `oauth2.enabled=true` sans aucune registration fait échouer le démarrage avec un message explicite. Des registrations sans `oauth2.enabled=true` n'activent rien.
 - **Comptes** : la première connexion crée un compte actif (même si l'inscription libre est désactivée), dont le `username` est l'e-mail et le rôle `USER`. Le claim `roles` des access tokens diffère donc selon l'origine du compte : `USER` pour un compte OAuth2, `ROLE_USER` pour un compte local (voir #19). Tenez-en compte dans vos règles d'autorisation (`hasRole`, `hasAuthority`). Une connexion est refusée si cet e-mail est déjà le `username` d'un autre compte, s'il est déjà inscrit chez un autre fournisseur ou localement (pas de liaison de comptes), si le compte est désactivé ou verrouillé.
@@ -379,7 +378,6 @@ spring-boot-starter-auth.oauth2.failure-url=https://app.example.com/login
 spring-boot-starter-auth.oauth2.authorized-redirect-uris=https://app.example.com/oauth2/redirect
 spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID}
 spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET}
-spring.security.oauth2.client.registration.google.scope=email,profile
 spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/oauth2/callback/{registrationId}
 spring.security.oauth2.client.registration.github.client-id=${GITHUB_CLIENT_ID}
 spring.security.oauth2.client.registration.github.client-secret=${GITHUB_CLIENT_SECRET}
