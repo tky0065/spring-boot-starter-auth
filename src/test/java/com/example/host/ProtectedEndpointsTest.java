@@ -97,7 +97,10 @@ class ProtectedEndpointsTest {
 
     @Test
     void logoutWorksWithValidToken() throws Exception {
-        mockMvc.perform(withToken(post("/api/auth/logout"))).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(withToken(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"any\"}")))
+                .andExpect(status().is2xxSuccessful());
     }
 
     private RequestBuilder withToken(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request)

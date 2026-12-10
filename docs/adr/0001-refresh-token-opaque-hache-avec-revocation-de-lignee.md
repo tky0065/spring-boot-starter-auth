@@ -12,3 +12,5 @@ Le refresh token est une valeur aléatoire opaque dont seul le hash est stocké 
 - Expiration glissante : chaque refresh token issu d'une rotation vaut `refresh-token-ttl` (7 j par défaut) à partir de son émission ; une lignée utilisée régulièrement n'a donc pas de durée de vie absolue (pas de plafond en 2.0, ajout possible plus tard).
 - Deux refresh simultanés du même token sont traités comme une réutilisation : la lignée est révoquée et l'appelant légitime doit se reconnecter.
 - Le dernier token d'une lignée révoquée reste en base (marqué révoqué) jusqu'à la purge par l'application hôte.
+- Le logout ne révoque que la lignée d'un refresh token appartenant à l'utilisateur authentifié ; un refresh token inconnu ou d'un autre utilisateur ne révoque rien (200, idempotent). Sans refresh token dans le corps : 400.
+- La réinitialisation du mot de passe révoque toutes les lignées de l'utilisateur. Un utilisateur désactivé ou verrouillé voit son refresh refusé (401) sans que son refresh token soit consommé ni révoqué : la session reprend si le compte est réactivé avant expiration.

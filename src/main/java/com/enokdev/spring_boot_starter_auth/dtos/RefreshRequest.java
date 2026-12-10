@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Corps de {@code POST /api/auth/refresh}.
+ * Corps de {@code POST /api/auth/refresh} et de {@code POST /api/auth/logout}.
  */
 @Data
 @NoArgsConstructor
