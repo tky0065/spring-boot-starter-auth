@@ -2,6 +2,9 @@ package com.enokdev.spring_boot_starter_auth.config;
 
 
 import lombok.Data;
+
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -19,6 +22,23 @@ public class AuthProperties {
      * Configuration Swagger pour la documentation API
      */
     private final Swagger swagger = new Swagger();
+
+    /**
+     * Configuration de la chaîne de sécurité
+     */
+    private final Security security = new Security();
+
+    /**
+     * Configuration de la chaîne de sécurité du starter
+     */
+    @Data
+    public static class Security {
+        /**
+         * Motifs de chemins publics (accessibles sans access token) ajoutés à ceux du starter,
+         * par exemple {@code /api/public/**}.
+         */
+        private List<String> publicPaths = new ArrayList<>();
+    }
 
     /**
      * Configuration de l'authentification par JWT

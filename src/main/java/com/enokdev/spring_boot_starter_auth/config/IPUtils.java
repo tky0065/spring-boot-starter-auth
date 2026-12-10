@@ -3,11 +3,9 @@ package com.enokdev.spring_boot_starter_auth.config;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 
-@Component
 @Slf4j
 public class IPUtils {
 

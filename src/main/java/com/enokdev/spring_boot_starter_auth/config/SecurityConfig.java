@@ -3,8 +3,11 @@ package com.enokdev.spring_boot_starter_auth.config;
 import com.enokdev.spring_boot_starter_auth.oauth2.CustomOAuth2UserService;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationFailureHandler;
 import com.enokdev.spring_boot_starter_auth.oauth2.OAuth2AuthenticationSuccessHandler;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -16,80 +19,98 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-@Configuration
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Chaîne de sécurité et beans d'authentification du starter. Chacun s'efface si l'application hôte
+ * déclare un bean du même type ; une chaîne de l'hôte peut réutiliser le bean {@link JwtAuthFilter}.
+ */
+@Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class SecurityConfig {
 
-    private final JwtAuthFilter jwtAuthFilter;
-    private final UserDetailsService userDetailsService;
-    private final CustomOAuth2UserService customOAuth2UserService;
-    private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
-    private final OAuth2AuthenticationFailureHandler oAuth2AuthenticationFailureHandler;
-    private final OAuth2Properties oAuth2Properties;
-
-    private static final String[] WHITE_LIST_URL = { "/api/v1/auth/**", "/v2/api-docs", "/v3/api-docs",
-            "/v3/api-docs/**", "/swagger-resources", "/swagger-resources/**", "/configuration/ui",
-            "/configuration/security", "/swagger-ui/**", "/webjars/**", "/swagger-ui.html", "/api/auth/**",
-            "/api/test/**", "/authenticate","/api/users/register", "/api/users/confirm-email",
-            "/api/users/forgot-password", "/api/users/reset-password", "/oauth2/**"
-    };
-
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter,
-                          UserDetailsService userDetailsService,
-                          CustomOAuth2UserService customOAuth2UserService,
-                          OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler,
-                          OAuth2AuthenticationFailureHandler oAuth2AuthenticationFailureHandler,
-                          OAuth2Properties oAuth2Properties) {
-        this.jwtAuthFilter = jwtAuthFilter;
-        this.userDetailsService = userDetailsService;
-        this.customOAuth2UserService = customOAuth2UserService;
-        this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
-        this.oAuth2AuthenticationFailureHandler = oAuth2AuthenticationFailureHandler;
-        this.oAuth2Properties = oAuth2Properties;
-    }
+    /**
+     * Chemins publics par défaut : flux d'authentification, OAuth2, Swagger et page d'erreur.
+     * {@code spring-boot-starter-auth.security.public-paths} y ajoute ceux de l'application hôte.
+     */
+    public static final List<String> DEFAULT_PUBLIC_PATHS = List.of(
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/refresh",
+            "/api/auth/confirm-email",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password",
+            "/oauth2/**",
+            "/v3/api-docs",
+            "/v3/api-docs/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html",
+            "/error"
+    );
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    @ConditionalOnMissingBean(SecurityFilterChain.class)
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           AuthProperties authProperties,
+                                           OAuth2Properties oAuth2Properties,
+                                           JwtAuthFilter jwtAuthFilter,
+                                           ObjectProvider<CustomOAuth2UserService> customOAuth2UserService,
+                                           ObjectProvider<OAuth2AuthenticationSuccessHandler> successHandler,
+                                           ObjectProvider<OAuth2AuthenticationFailureHandler> failureHandler)
+            throws Exception {
+        String[] publicPaths = publicPaths(authProperties).toArray(String[]::new);
+
         http.cors(cors -> cors.configure(http))
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(
-                        auth -> auth.requestMatchers(WHITE_LIST_URL).permitAll().anyRequest().authenticated());
+                .exceptionHandling(exceptions ->
+                        exceptions.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                .authorizeHttpRequests(auth -> auth.requestMatchers(publicPaths).permitAll().anyRequest().authenticated());
 
-        // Configuration OAuth2 si activé
         if (oAuth2Properties.isEnabled()) {
             http.oauth2Login(oauth2 -> oauth2
-                    .authorizationEndpoint(authorizationEndpointConfig ->
-                        authorizationEndpointConfig.baseUri("/oauth2/authorize"))
-                    .redirectionEndpoint(redirectionEndpointConfig ->
-                        redirectionEndpointConfig.baseUri("/oauth2/callback/*"))
-                    .userInfoEndpoint(userInfoEndpointConfig ->
-                        userInfoEndpointConfig.userService(customOAuth2UserService))
-                    .successHandler(oAuth2AuthenticationSuccessHandler)
-                    .failureHandler(oAuth2AuthenticationFailureHandler));
+                    .authorizationEndpoint(endpoint -> endpoint.baseUri("/oauth2/authorize"))
+                    .redirectionEndpoint(endpoint -> endpoint.baseUri("/oauth2/callback/*"))
+                    .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService.getObject()))
+                    .successHandler(successHandler.getObject())
+                    .failureHandler(failureHandler.getObject()));
         }
 
         http.addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 
+    /**
+     * Chemins publics effectifs : ceux par défaut puis ceux de {@code security.public-paths}.
+     */
+    public static List<String> publicPaths(AuthProperties authProperties) {
+        List<String> paths = new ArrayList<>(DEFAULT_PUBLIC_PATHS);
+        paths.addAll(authProperties.getSecurity().getPublicPaths());
+        return paths;
+    }
+
     @Bean
-    public AuthenticationProvider authenticationProvider() {
+    @ConditionalOnMissingBean(AuthenticationProvider.class)
+    public AuthenticationProvider authenticationProvider(UserDetailsService userDetailsService,
+                                                         PasswordEncoder passwordEncoder) {
         DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider(userDetailsService);
-        authProvider.setPasswordEncoder(passwordEncoder());
+        authProvider.setPasswordEncoder(passwordEncoder);
         return authProvider;
     }
 
     @Bean
+    @ConditionalOnMissingBean(PasswordEncoder.class)
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
     @Bean
+    @ConditionalOnMissingBean(AuthenticationManager.class)
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
         return config.getAuthenticationManager();
     }
 }
-
