@@ -2,6 +2,7 @@ package com.enokdev.spring_boot_starter_auth.config;
 
 import com.enokdev.spring_boot_starter_auth.api.IAuthService;
 import com.enokdev.spring_boot_starter_auth.api.IEmailService;
+import com.enokdev.spring_boot_starter_auth.api.JwtClaimsCustomizer;
 import com.enokdev.spring_boot_starter_auth.controllers.AuthController;
 import com.enokdev.spring_boot_starter_auth.controllers.RegistrationController;
 import com.enokdev.spring_boot_starter_auth.entities.AuthUser;
@@ -17,6 +18,7 @@ import com.enokdev.spring_boot_starter_auth.services.CustomUserDetailsService;
 import com.enokdev.spring_boot_starter_auth.services.EmailService;
 import com.enokdev.spring_boot_starter_auth.services.JwtService;
 import com.enokdev.spring_boot_starter_auth.services.RefreshTokenService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
@@ -69,8 +71,9 @@ public class AuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(JwtService.class)
-    public JwtService jwtService(AuthProperties authProperties) {
-        return new JwtService(authProperties);
+    public JwtService jwtService(AuthProperties authProperties,
+                                 ObjectProvider<JwtClaimsCustomizer> claimsCustomizers) {
+        return new JwtService(authProperties, claimsCustomizers);
     }
 
     @Bean
